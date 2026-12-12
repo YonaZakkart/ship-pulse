@@ -12,3 +12,5 @@ services:
     envVars:
       - key: AGENT_SEED_PHRASE
         sync: false
+    # Optional: add MS_INGEST_KEY manually as a private environment variable.
+    # Omitting it keeps Merry Shipmas user counting disabled.

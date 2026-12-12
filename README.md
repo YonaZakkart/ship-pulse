@@ -2,7 +2,7 @@
 
 ShipPulse is a conversational reliability agent for newly deployed web apps. Submit an HTTPS URL to get measured evidence and actionable configuration snippets through a web dashboard or ASI:One.
 
-**Status:** a static, bilingual sample-report demo is published. The backend connection spike is implemented and tested locally; Render deployment and a real ASI:One conversation are pending. Live audits are not implemented yet.
+**Status:** a static, bilingual sample-report demo is published. The backend connection spike is implemented and tested locally; Render is live and the agent is registered in Agentverse; verification of a real ASI:One conversation is pending. Live audits are not implemented yet.
 
 **[Open the demo](https://huggingface.co/spaces/YonaZakkart/ship-pulse)** · [Standalone page](https://yonazakkart-ship-pulse.static.hf.space)
 
@@ -71,7 +71,7 @@ uv run --project backend mypy --config-file backend/pyproject.toml backend/src
 uv run --project backend pytest backend/tests -q
 ```
 
-The spike accepts signed ACP envelopes, verifies signatures and destination, then returns an acknowledgement and fixed English/Spanish reply through a registered Agentverse gateway. Prefix a message with `es:` or `en:` to select a language explicitly. It does not echo arbitrary content or audit URLs. External callback origins are restricted to `https://agentverse.ai` on port 443; other agent endpoints are intentionally unsupported until reviewed. Real ASI:One delivery still requires deployment and registration verification.
+The spike accepts signed ACP envelopes, verifies signatures and destination, then returns an acknowledgement and fixed English/Spanish reply through a registered Agentverse gateway. Prefix a message with `es:` or `en:` to select a language explicitly. It does not echo arbitrary content or audit URLs. External callback origins are restricted to `https://agentverse.ai` on port 443; other agent endpoints are intentionally unsupported until reviewed. The published endpoint is registered in Agentverse; a real ASI:One chat still requires verification.
 
 Messages are capped at 64 KiB, text at 4,000 characters, delivery at 15 seconds, and in-flight work at four requests. Per-sender and global limits allow 10 and 60 new messages per minute. Duplicate tracking lasts five minutes; all admission state is temporary and resets with the process. ACK messages do not trigger reply loops.
 
@@ -86,3 +86,29 @@ Messages are capped at 64 KiB, text at 4,000 characters, delivery at 15 seconds,
 Render's free instance hours, bandwidth, and build minutes are shared across a workspace, including existing projects. Free compute alone does not prevent bandwidth/build overages when a payment method is attached. Verify Billing and available quotas before deployment; if the workspace can incur charges, use a separate free workspace without a payment method instead. Do not modify or pause existing projects for this service. See [Render's free service limits](https://render.com/docs/free).
 
 Free services sleep when idle and lose in-memory state on restart. Wake-up time is separate from target-site latency. No artificial keep-alive pings are used. The Docker image runs as a non-root user and includes only production backend sources, manifests, and locked dependencies; `.env` and private documentation are excluded by an allowlist in `.dockerignore`.
+
+## Live backend and agent registration
+
+- Health: [ship-pulse-api.onrender.com/health](https://ship-pulse-api.onrender.com/health)
+- Agent webhook: `https://ship-pulse-api.onrender.com/chat`
+- Public agent address: `agent1qf0uyp2jv9m9hgnn3wndep7xzvj4j5j2ztkehtpn7hpg5385jcnps74hqxw`
+
+Registration and active status were verified on Agentverse. Health confirms process availability and identity, not a successful ASI:One conversation. In Agentverse, open **ShipPulse → Chat with Agent** and send `en: Check the connection` or `es: Comprueba la conexión` to verify the complete path.
+
+To register or update the same identity explicitly from a local checkout:
+
+```bash
+uv run --project backend python -m shippulse.register --endpoint https://ship-pulse-api.onrender.com/chat
+```
+
+This CLI first checks that remote health and the local seed produce the same public address. It then uses the local `AGENTVERSE_API_KEY` for registration and activation. It does not run at server startup, consume LLM tokens, or register a new identity on each deployment.
+
+## Optional Merry Shipmas user counting
+
+Configure `MS_INGEST_KEY` privately in Render's **Environment** settings, using the value provided for project `shippulse-ac1683`. The local `.env` is never included in the Docker image. Then manually deploy the latest commit because automatic deployments are disabled.
+
+A newly handled, verified chat queues the supplied HMAC-based user-count event on channel `fetch`. The payload contains only `project_id`, `channel`, and `hashed_person_id`; it does not include sender addresses, chat content, or API credentials. The ingest key is sent only as the header on the fixed Merry Shipmas endpoint, with redirects disabled.
+
+Counting runs separately from agent delivery with a bounded queue, in-process deduplication, and a three-second deadline. Health checks, ACKs, rejected messages, duplicate deliveries, and failed agent replies do not count. Tracking failures never change a successful agent reply. Pending events can be dropped on restart or queue overflow; this is a best-effort counter, not a durable event log. No synthetic test events are sent to the live counter.
+
+`/health` exposes `shipmas_tracking_enabled` to indicate that a nonempty key is configured. This flag does not confirm that Merry Shipmas has accepted an event. Without a key, no tracking requests are made.

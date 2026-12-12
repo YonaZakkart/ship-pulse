@@ -3,7 +3,7 @@
 import asyncio
 import time
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
@@ -18,16 +18,21 @@ from shippulse.admission import Admission
 from shippulse.agent import responses
 from shippulse.delivery import AgentverseDelivery, DeliveryError
 from shippulse.settings import Settings
+from shippulse.shipmas import ShipmasTracker
 
 MAX_BODY_BYTES = 65_536
 
 
 def create_app(
-    settings: Settings | None = None, *, transport: httpx.AsyncBaseTransport | None = None
+    settings: Settings | None = None,
+    *,
+    transport: httpx.AsyncBaseTransport | None = None,
+    telemetry_transport: httpx.AsyncBaseTransport | None = None,
 ) -> FastAPI:
     settings = settings or Settings()
     identity = Identity.from_seed(settings.agent_seed_phrase.get_secret_value(), 0)
     admission = Admission()
+    ingest_key = settings.ms_ingest_key.get_secret_value() if settings.ms_ingest_key else ""
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -39,7 +44,23 @@ def create_app(
             limits=httpx.Limits(max_connections=4, max_keepalive_connections=4),
         ) as client:
             app.state.delivery = AgentverseDelivery(client)
-            yield
+            async with httpx.AsyncClient(
+                timeout=3,
+                follow_redirects=False,
+                trust_env=False,
+                transport=telemetry_transport,
+                limits=httpx.Limits(max_connections=1, max_keepalive_connections=1),
+            ) as telemetry_client:
+                tracker = ShipmasTracker(ingest_key, telemetry_client)
+                app.state.shipmas = tracker
+                worker = asyncio.create_task(tracker.run()) if tracker.enabled else None
+                try:
+                    yield
+                finally:
+                    if worker is not None:
+                        worker.cancel()
+                        with suppress(asyncio.CancelledError):
+                            await worker
 
     app = FastAPI(title="ShipPulse", version="0.1.0", lifespan=lifespan)
 
@@ -52,6 +73,7 @@ def create_app(
             "agent_address": identity.address,
             "audits_enabled": False,
             "ai_enabled": False,
+            "shipmas_tracking_enabled": bool(ingest_key.strip()),
         }
 
     @app.post("/chat")
@@ -101,6 +123,7 @@ def create_app(
             async with asyncio.timeout(15):
                 await request.app.state.delivery.send(responses(identity, envelope, message))
             success = True
+            request.app.state.shipmas.record(envelope.sender)
         except (DeliveryError, TimeoutError) as error:
             raise HTTPException(502, "agent_delivery_unavailable") from error
         finally:

@@ -33,7 +33,7 @@ def incoming(text: str = "hello") -> Envelope:
 async def client_for(
     handler: Callable[[httpx.Request], httpx.Response],
 ) -> AsyncIterator[httpx.AsyncClient]:
-    settings = Settings(agent_seed_phrase=SecretStr(SEED))
+    settings = Settings(agent_seed_phrase=SecretStr(SEED), ms_ingest_key=None)
     app = create_app(settings, transport=httpx.MockTransport(handler))
     async with app.router.lifespan_context(app):
         async with httpx.AsyncClient(
