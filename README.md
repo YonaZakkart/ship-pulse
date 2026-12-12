@@ -126,3 +126,13 @@ For the configured address while the application is running, expect HTTP 200, `x
 If Agentverse reports the agent as unreachable, check this probe as well as `/health` and the registered endpoint. After deploying a readiness fix, refresh the Agentverse profile before retrying a chat. A passing probe establishes readiness; successful message delivery must still be verified separately.
 
 Protocol reference: [official uAgents ASGI readiness handler](https://github.com/fetchai/uAgents/blob/main/python/src/uagents/asgi.py).
+
+## Diagnosing chat delivery
+
+The Docker command disables general access logs. An empty Render log therefore does not establish that a request never arrived. The application emits a separate `shippulse.chat` line for each `HEAD` or `POST` on `/chat` and `/submit`; `/health` remains quiet.
+
+Each line reports the HTTP status, connection mode (`sync` or `async`), validation/delivery stage, sender kind, signature presence, and duration. Delivery failures also report a fixed reason, the phase (`registry`, `callback_resolution`, `ack`, or `reply`), and the upstream HTTP status when available. No message text, sender address, signature value, query string, credentials, callback URL, or upstream error body is logged.
+
+For example, `http_status=502 mode=async stage=delivery ... delivery_phase=ack upstream_status=406 reason=upstream_http_error` identifies a gateway rejection while sending the acknowledgement. It does not establish the gateway's reason for rejecting it. `http_status=401 ... stage=signature` identifies an incoming signature failure. Readiness success and successful chat delivery remain separate checks.
+
+After manually deploying this instrumentation, send one connection message from the normal chat and inspect the new `shippulse.chat` line in Render. This instrumentation provides evidence; it does not itself fix a failed conversation or enable audits.

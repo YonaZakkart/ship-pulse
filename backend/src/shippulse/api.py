@@ -17,6 +17,7 @@ from uagents_core.models import Model
 from shippulse.admission import Admission
 from shippulse.agent import responses
 from shippulse.delivery import AgentverseDelivery, DeliveryError
+from shippulse.diagnostics import ChatDiagnostics
 from shippulse.settings import Settings
 from shippulse.shipmas import ShipmasTracker
 
@@ -65,6 +66,7 @@ def create_app(
                             await worker
 
     app = FastAPI(title="ShipPulse", version="0.1.0", lifespan=lifespan)
+    app.add_middleware(ChatDiagnostics)
     app.state.agent_ready = False
 
     @app.head("/chat", include_in_schema=False)
@@ -97,6 +99,7 @@ def create_app(
     @app.post("/chat")
     @app.post("/submit", include_in_schema=False)
     async def chat(request: Request) -> dict[str, str]:
+        request.state.chat_stage = "body"
         try:
             async with asyncio.timeout(5):
                 body = bytearray()
@@ -106,12 +109,16 @@ def create_app(
                         raise HTTPException(413, "message_too_large")
         except TimeoutError as error:
             raise HTTPException(408, "request_timeout") from error
+        request.state.chat_stage = "envelope"
         try:
             envelope = Envelope.model_validate_json(body)
         except (ValidationError, LegacyValidationError) as error:
             raise HTTPException(422, "invalid_envelope") from error
         if envelope.version != 1 or envelope.target != identity.address:
             raise HTTPException(400, "invalid_target_or_version")
+        request.state.chat_sender_kind = "user" if envelope.sender.startswith("user") else "agent"
+        request.state.chat_signed = "true" if envelope.signature else "false"
+        request.state.chat_stage = "signature"
         try:
             verified = envelope.verify()
         except Exception:
@@ -121,9 +128,11 @@ def create_app(
             raise HTTPException(401, "invalid_signature")
         if envelope.expires is not None and envelope.expires < int(time.time()):
             raise HTTPException(400, "expired_envelope")
+        request.state.chat_stage = "message"
         try:
             if envelope.schema_digest == Model.build_schema_digest(ChatAcknowledgement):
                 ChatAcknowledgement.model_validate_json(envelope.decode_payload())
+                request.state.chat_stage = "acknowledged"
                 return {"status": "acknowledged"}
             if envelope.schema_digest != Model.build_schema_digest(ChatMessage):
                 raise HTTPException(400, "unsupported_schema")
@@ -134,18 +143,28 @@ def create_app(
         if not text.strip() or len(text) > 4000:
             raise HTTPException(422, "text_required_or_too_long")
         key = f"{envelope.sender}:{envelope.session}:{message.msg_id}"
+        request.state.chat_stage = "admission"
         if not admission.enter(envelope.sender, key):
+            request.state.chat_stage = "duplicate"
             return {"status": "duplicate"}
         success = False
+        request.state.chat_stage = "delivery"
         try:
             async with asyncio.timeout(15):
                 await request.app.state.delivery.send(responses(identity, envelope, message))
             success = True
             request.app.state.shipmas.record(envelope.sender)
         except (DeliveryError, TimeoutError) as error:
+            if isinstance(error, DeliveryError):
+                request.state.chat_reason = error.reason
+                request.state.chat_delivery_phase = error.phase
+                request.state.chat_upstream_status = error.status_code or "none"
+            else:
+                request.state.chat_reason = "delivery_timeout"
             raise HTTPException(502, "agent_delivery_unavailable") from error
         finally:
             admission.leave(key, success)
+        request.state.chat_stage = "accepted"
         return {"status": "accepted"}
 
     return app
