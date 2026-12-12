@@ -54,18 +54,18 @@ def no_network(request: httpx.Request) -> httpx.Response:
     raise AssertionError(f"Unexpected outbound request: {request.url}")
 
 
-def test_health_and_no_audit_routes() -> None:
+def test_health_and_audit_capability() -> None:
     async def scenario() -> None:
         async with client_for(no_network) as client:
             response = await client.get("/health")
             assert response.status_code == 200
             assert response.json()["agent_address"] == TARGET.address
-            assert response.json()["audits_enabled"] is False
+            assert response.json()["audits_enabled"] is True
             assert response.json()["ai_enabled"] is False
             assert "seed" not in response.text
             assert (
-                await client.post("/audits", json={"url": "https://example.com"})
-            ).status_code == 404
+                await client.post("/audits", json={"url": "http://example.com"})
+            ).status_code == 422
 
     asyncio.run(scenario())
 

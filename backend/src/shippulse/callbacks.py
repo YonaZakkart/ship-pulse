@@ -58,7 +58,10 @@ def callback_url(value: str) -> httpx.URL:
             pass
         else:
             raise ValueError
-        return url.copy_with(host=hostname)
+        normalized = url.copy_with(host=hostname)
+        if len(str(normalized)) > 2048:
+            raise ValueError
+        return normalized
     except (ValueError, httpx.InvalidURL) as error:
         raise CallbackError("invalid_callback_url") from error
 

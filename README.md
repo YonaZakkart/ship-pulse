@@ -2,7 +2,7 @@
 
 ShipPulse is a conversational reliability agent for newly deployed web apps. Submit an HTTPS URL to get measured evidence and actionable configuration snippets through a web dashboard or ASI:One.
 
-**Status:** a static, bilingual sample-report demo is published. The backend connection spike is implemented and tested locally; Render is live and the agent is registered in Agentverse; verification of a real ASI:One conversation is pending. Live audits are not implemented yet.
+**Status:** the fixed-reply ASI:One connection is verified on Render. A secure inspection API is implemented and tested; deploying and verifying this API is the next step. Latency sampling, scoring, recommendations, and conversational audits are pending. The published static demo still uses illustrative data.
 
 **[Open the demo](https://huggingface.co/spaces/YonaZakkart/ship-pulse)** · [Standalone page](https://yonazakkart-ship-pulse.static.hf.space)
 
@@ -20,7 +20,7 @@ The demo uses illustrative numbers and configuration snippets. Its before/after 
 
 1. Validate the ASI:One agent integration and Docker deployment with a fixed reply.
 2. Build the audit API with SSRF protection and resource limits.
-3. Add network measurements, deterministic scoring, and structured AI explanations.
+3. Add network measurements, deterministic scoring, and bilingual recommendations without paid AI.
 4. Ship the bilingual web dashboard.
 5. Connect the conversational agent to the shared audit service.
 6. Validate the deployed flow and prepare the demo.
@@ -31,7 +31,7 @@ Persistent history, before-and-after comparisons, heavy load testing, queues, se
 
 ## Development
 
-The MVP is developed directly on `main`, with one verified commit per delivery block. Commits use English and contain no co-author trailers. The initial backend endpoints are `/health`, `/status`, and `/chat` (`/submit` is an alias). `/health` reports the public agent address and explicitly states that audits and AI are disabled. No LLM calls or background polling are implemented.
+The MVP is developed directly on `main`, with one verified commit per delivery block. Commits use English and contain no co-author trailers. Backend endpoints include `/health`, `/status`, `/chat` (`/submit` is an alias), `POST /audits`, and `GET /audits/{id}`. `/health` reports the public agent address, inspection-worker availability, and `ai_enabled: false`. No LLM calls are implemented.
 
 ## Run the static demo locally
 
@@ -71,7 +71,7 @@ uv run --project backend mypy --config-file backend/pyproject.toml backend/src
 uv run --project backend pytest backend/tests -q
 ```
 
-The spike accepts signed ACP envelopes, verifies signatures and destination, then returns an acknowledgement and fixed English/Spanish reply through the sender's callback registered in Almanac. Prefix a message with `es:` or `en:` to select a language explicitly. It does not echo arbitrary content or audit URLs. The published endpoint is registered in Agentverse; a real ASI:One chat still requires verification.
+The agent accepts signed ACP envelopes, verifies signatures and destination, then returns an acknowledgement and fixed English/Spanish reply through the sender's callback registered in Almanac. Prefix a message with `es:` or `en:` to select a language explicitly. The fixed reply is intentional during the integration stage. The ASI:One round trip is verified; the agent will call the shared inspection service in a later block.
 
 Registered callbacks may use other public domains. Each must use HTTPS on port 443 without URL credentials, an IP literal, or a fragment. DNS resolution is bounded to two seconds and every returned address must be public. The connection uses a validated IP with the original Host and TLS server name; certificate verification stays enabled. A separate connection pool per delivery prevents TLS connections from being reused across different callback domains. Redirects and environment proxies are disabled. The existing 15-second delivery deadline covers registry lookup, DNS, ACK, and reply. An unsafe or missing callback fails closed and produces a diagnostic reason; the URL is never logged. This callback protection does not implement or enable the planned URL auditor.
 
@@ -82,7 +82,7 @@ Messages are capped at 64 KiB, text at 4,000 characters, delivery at 15 seconds,
 1. In Render, select **New → Blueprint** and connect this repository on `main`. The root `render.yaml` defines one Docker web service named `ship-pulse-api` with **plan: free**. Keep the repository root as the build context.
 2. Review the resource list: one Free web service, no database, disk, worker, or paid resources. Copy `AGENT_SEED_PHRASE` from your local `.env` to the requested secret field. Neither `AGENTVERSE_API_KEY` nor `ASI_ONE_API_KEY` is needed by this connection spike.
 3. Deploy the Blueprint. Automatic deployments are disabled to preserve shared build minutes; later code changes require **Manual Deploy → Deploy latest commit**.
-4. Open `https://YOUR-SERVICE.onrender.com/health`. Expect `status: ok`, your public `agent_address`, and `audits_enabled: false`, `ai_enabled: false`. This confirms startup, not Agentverse registration or an audit.
+4. Open `https://YOUR-SERVICE.onrender.com/health`. Expect `status: ok`, your public `agent_address`, `stage: secure-inspection`, `audits_enabled: true`, and `ai_enabled: false`. Here, `audits_enabled` means the inspection worker is running; it does not mean the chat can produce audit reports yet.
 5. Use `https://YOUR-SERVICE.onrender.com/chat` for the subsequent Agentverse FastAPI registration step. Complete external verification before claiming ASI:One support is live.
 
 Render's free instance hours, bandwidth, and build minutes are shared across a workspace, including existing projects. Free compute alone does not prevent bandwidth/build overages when a payment method is attached. Verify Billing and available quotas before deployment; if the workspace can incur charges, use a separate free workspace without a payment method instead. Do not modify or pause existing projects for this service. See [Render's free service limits](https://render.com/docs/free).
@@ -95,7 +95,7 @@ Free services sleep when idle and lose in-memory state on restart. Wake-up time 
 - Agent webhook: `https://ship-pulse-api.onrender.com/chat`
 - Public agent address: `agent1qf0uyp2jv9m9hgnn3wndep7xzvj4j5j2ztkehtpn7hpg5385jcnps74hqxw`
 
-Registration and active status were verified on Agentverse. Health confirms process availability and identity, not a successful ASI:One conversation. In Agentverse, open **ShipPulse → Chat with Agent** and send `en: Check the connection` or `es: Comprueba la conexión` to verify the complete path.
+Registration, active status, and a real fixed-reply conversation were verified on Agentverse/ASI:One. Health confirms process availability and identity. In Agentverse, open **ShipPulse → Chat with Agent** and send `en: Check the connection` or `es: Comprueba la conexión` to exercise the connection. Inspecting URLs through the chat is a later delivery block.
 
 To register or update the same identity explicitly from a local checkout:
 
@@ -138,3 +138,30 @@ Each line reports the HTTP status, connection mode (`sync` or `async`), validati
 For example, `http_status=502 mode=async stage=delivery ... delivery_phase=ack upstream_status=406 reason=upstream_http_error` identifies a gateway rejection while sending the acknowledgement. It does not establish the gateway's reason for rejecting it. `http_status=401 ... stage=signature` identifies an incoming signature failure. Readiness success and successful chat delivery remain separate checks.
 
 After manually deploying this instrumentation, send one connection message from the normal chat and inspect the new `shippulse.chat` line in Render. This instrumentation provides evidence; it does not itself fix a failed conversation or enable audits.
+
+## Secure inspection API
+
+This delivery block creates temporary jobs and returns basic HTTP observations. It makes one GET plus up to three redirects, records status, HTTP version, elapsed time, raw bytes, and selected response headers. It does not yet calculate percentiles, a health score, certificate expiry, or recommendations. A `completed` job means the inspection finished, including when the target returned a 4xx or 5xx response.
+
+```bash
+curl -sS https://ship-pulse-api.onrender.com/audits \
+  -H 'Content-Type: application/json' \
+  --data '{"url":"https://YOUR-PUBLIC-APP.example/","locale":"en"}'
+```
+
+Replace the example domain with your public application. A successful submission returns HTTP 202, a queued job, and a `Location` header. Poll that location, for example `GET /audits/JOB_ID`, until `status` is `completed` or `failed`. OpenAPI is available at `/docs`. Set `locale` to `es` for Spanish inspection errors. Malformed inputs use stable error codes with an English fallback.
+
+Limits are fixed by the server:
+
+- 4 KiB input body with a five-second read timeout; only `url` and `locale` are accepted.
+- Four queued/running jobs in total, processed by one background worker in the web process. Outbound inspection concurrency is one, below the maximum of three.
+- Three accepted jobs per client and 20 globally per five minutes; a five-minute cooldown per normalized hostname, including redirect destinations. Agent callers will share this admission service.
+- At most 20 HTTP requests per job, including redirects, and a 25-second deadline including queue wait. This block uses at most four requests; sampling comes next.
+- One MiB of raw body data per response; bodies are streamed, discarded, and never decompressed or stored. The recorded elapsed time includes connection/TLS and the bounded response transfer, with a fresh connection for each request.
+- Up to 128 reports, retained for 15 minutes after completion/failure. Restart, expiry, or a different instance can produce 404; there is no persistence or report history.
+
+URL and DNS validation use the same public HTTPS guard as agent callbacks. Every redirect gets a new validation and a pinned connection with the original Host/SNI and certificate verification. Redirects to private, mixed, or disallowed destinations fail before connecting. Cookies, authorization, environment proxies, and automatic redirects are not forwarded. Only a bounded header allowlist is retained; query strings are removed from stored URL fields. Reports have unpredictable IDs but are not authenticated private reports.
+
+Client limits use the socket peer and ignore `X-Forwarded-For`. Behind Render, multiple visitors can therefore share a conservative client bucket. Trusted proxy handling can be configured later using verified provider information; accepting a caller-supplied IP would let clients evade limits.
+
+Structural URL errors return 422 without target traffic. DNS/security failures discovered by the worker return a terminal failed job. Admission failures return 429 with `Retry-After`; unknown or expired IDs return 404. Inspect the job's error code instead of polling indefinitely.

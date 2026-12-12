@@ -4,6 +4,7 @@ import asyncio
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
+from uuid import UUID
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request, Response
@@ -16,13 +17,25 @@ from uagents_core.models import Model
 
 from shippulse.admission import Admission
 from shippulse.agent import responses
+from shippulse.audits import (
+    AuditErrorResponse,
+    AuditJob,
+    AuditPolicy,
+    AuditRejected,
+    AuditRequest,
+    AuditService,
+    Locale,
+    audit_error,
+)
 from shippulse.callbacks import Resolver, resolve_addresses
 from shippulse.delivery import AgentverseDelivery, DeliveryError
 from shippulse.diagnostics import ChatDiagnostics
+from shippulse.inspection import NetworkInspector
 from shippulse.settings import Settings
 from shippulse.shipmas import ShipmasTracker
 
 MAX_BODY_BYTES = 65_536
+AUDIT_INPUT_TIMEOUT = 5.0
 
 
 def create_app(
@@ -31,10 +44,17 @@ def create_app(
     transport: httpx.AsyncBaseTransport | None = None,
     telemetry_transport: httpx.AsyncBaseTransport | None = None,
     callback_resolver: Resolver = resolve_addresses,
+    audit_transport: httpx.AsyncBaseTransport | None = None,
+    audit_resolver: Resolver = resolve_addresses,
+    audit_policy: AuditPolicy | None = None,
 ) -> FastAPI:
     settings = settings or Settings()
     identity = Identity.from_seed(settings.agent_seed_phrase.get_secret_value(), 0)
     admission = Admission()
+    audits = AuditService(policy=audit_policy)
+    inspector = NetworkInspector(
+        policy=audit_policy, transport=audit_transport, resolver=audit_resolver
+    )
     ingest_key = settings.ms_ingest_key.get_secret_value() if settings.ms_ingest_key else ""
 
     @asynccontextmanager
@@ -59,11 +79,13 @@ def create_app(
                 tracker = ShipmasTracker(ingest_key, telemetry_client)
                 app.state.shipmas = tracker
                 worker = asyncio.create_task(tracker.run()) if tracker.enabled else None
+                audits.start(inspector.inspect)
                 app.state.agent_ready = True
                 try:
                     yield
                 finally:
                     app.state.agent_ready = False
+                    await audits.stop()
                     if worker is not None:
                         worker.cancel()
                         with suppress(asyncio.CancelledError):
@@ -72,6 +94,7 @@ def create_app(
     app = FastAPI(title="ShipPulse", version="0.1.0", lifespan=lifespan)
     app.add_middleware(ChatDiagnostics)
     app.state.agent_ready = False
+    app.state.audits = audits
 
     @app.head("/chat", include_in_schema=False)
     @app.head("/submit", include_in_schema=False)
@@ -93,12 +116,77 @@ def create_app(
     async def health() -> dict[str, str | bool]:
         return {
             "status": "ok",
-            "stage": "integration-spike",
+            "stage": "secure-inspection",
             "agent_address": identity.address,
-            "audits_enabled": False,
+            "audits_enabled": audits.running,
             "ai_enabled": False,
             "shipmas_tracking_enabled": bool(ingest_key.strip()),
         }
+
+    @app.post(
+        "/audits",
+        status_code=202,
+        response_model=AuditJob,
+        responses={
+            status: {"model": AuditErrorResponse} for status in (408, 413, 415, 422, 429, 503)
+        },
+        openapi_extra={
+            "requestBody": {
+                "required": True,
+                "content": {"application/json": {"schema": AuditRequest.model_json_schema()}},
+            }
+        },
+    )
+    async def create_audit(request: Request, response: Response) -> AuditJob:
+        if (
+            request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+            != "application/json"
+        ):
+            raise HTTPException(415, audit_error("invalid_request", "en").model_dump())
+        body = bytearray()
+        try:
+            async with asyncio.timeout(AUDIT_INPUT_TIMEOUT):
+                async for chunk in request.stream():
+                    if len(body) + len(chunk) > 4096:
+                        raise HTTPException(413, audit_error("invalid_request", "en").model_dump())
+                    body.extend(chunk)
+        except TimeoutError as error:
+            raise HTTPException(408, audit_error("invalid_request", "en").model_dump()) from error
+        try:
+            payload = AuditRequest.model_validate_json(body)
+        except ValidationError as error:
+            raise HTTPException(422, audit_error("invalid_request", "en").model_dump()) from error
+        if not audits.running:
+            raise HTTPException(503, audit_error("busy", payload.locale).model_dump())
+        # Forwarded headers are attacker-controlled unless a trusted proxy is
+        # explicitly configured. The socket peer is conservative behind Render.
+        client = "http:" + (request.client.host if request.client else "unknown")
+        try:
+            job = audits.submit(payload.url, payload.locale, client)
+        except AuditRejected as error:
+            headers = {"Retry-After": str(error.retry_after)} if error.retry_after else None
+            raise HTTPException(
+                error.status_code,
+                audit_error(error.code, payload.locale).model_dump(),
+                headers=headers,
+            ) from error
+        response.headers["Location"] = f"/audits/{job.id}"
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Retry-After"] = "1"
+        return job
+
+    @app.get(
+        "/audits/{job_id}", response_model=AuditJob, responses={404: {"model": AuditErrorResponse}}
+    )
+    async def get_audit(job_id: str, response: Response, locale: Locale = "en") -> AuditJob:
+        try:
+            job = audits.get(UUID(job_id))
+        except ValueError:
+            job = None
+        if job is None:
+            raise HTTPException(404, audit_error("not_found", locale).model_dump())
+        response.headers["Cache-Control"] = "no-store"
+        return job
 
     @app.post("/chat")
     @app.post("/submit", include_in_schema=False)
