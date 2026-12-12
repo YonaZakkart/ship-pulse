@@ -1,0 +1,2 @@
+# Deployment tooling only; this is not the backend runtime.
+huggingface_hub==2.7.0

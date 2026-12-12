@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Explore a sample ShipPulse reliability report with evidence and actionable fixes.">
+  <meta name="color-scheme" content="dark">
+  <title>ShipPulse · Sample report</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main" data-i18n="skip">Skip to content</a>
+  <div class="shell">
+    <header>
+      <a class="brand" href="./" aria-label="ShipPulse"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><path d="M1 16h6l4-10 6 18 4-10h8" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/></svg>ShipPulse<span class="badge" data-i18n="preview">PREVIEW</span></a>
+      <label class="language"><span data-i18n="language">Language</span><select id="language"><option value="en">English</option><option value="es">Español</option></select></label>
+    </header>
+    <main id="main">
+      <section class="intro">
+        <p class="eyebrow" data-i18n="eyebrow">DEPLOY. MEASURE. IMPROVE.</p>
+        <h1 data-i18n="headline">Ship with evidence.</h1>
+        <p class="lead" data-i18n="lead">From a slow response to a clear next step. Explore what an actionable reliability report looks like.</p>
+      </section>
+      <aside class="notice"><span class="notice-mark" aria-hidden="true">i</span><p data-i18n="notice">Illustrative demo. These numbers are sample data. No website is contacted. Live audits and ASI:One integration are still in development.</p></aside>
+      <section class="report" aria-labelledby="report-title">
+        <div class="report-heading"><div><p class="eyebrow" data-i18n="reportLabel">SAMPLE REPORT / 001</p><h2 id="report-title">demo.example</h2></div><span class="pill" data-i18n="profile">Gentle profile · 20 sample requests</span></div>
+        <div class="toolbar"><span data-i18n="scenario">Illustrative scenario</span><div class="segmented" role="group" aria-label="Illustrative scenario" id="scenarios"><button type="button" data-scenario="before" aria-pressed="true" data-i18n="before">Before fixes</button><button type="button" data-scenario="after" aria-pressed="false" data-i18n="after">After fixes</button></div></div>
+        <div class="metrics" aria-live="polite" aria-atomic="true">
+          <div class="score"><span class="metric-label" data-i18n="score">Health score</span><div><strong id="score">64</strong><span class="out-of">/ 100</span></div><span id="grade" class="grade"></span></div>
+          <div class="metric"><span class="metric-label" data-i18n="latency">p95 latency</span><strong><span id="p95">840</span><small>ms</small></strong><span class="detail" data-i18n="p95Detail">95% of sample responses</span></div>
+          <div class="metric"><span class="metric-label" data-i18n="errors">Error rate</span><strong><span id="error-rate">5</span><small>%</small></strong><span class="detail" id="error-detail"></span></div>
+          <div class="metric"><span class="metric-label" data-i18n="tls">TLS certificate</span><strong class="tls-value" data-i18n="valid">Valid</strong><span class="detail" data-i18n="tlsDetail">Sample expiry: 62 days</span></div>
+        </div>
+        <div class="findings-heading"><h3 data-i18n="findings">Three clear next steps.</h3><p data-i18n="findingsNote">Evidence first. Then the fix.</p></div>
+        <div id="findings"></div>
+        <p class="footnote" data-i18n="footnote">Sample snippets assume an Nginx deployment and require review. The final auditor will measure real evidence before recommending a fix.</p>
+      </section>
+      <section class="next"><span class="eyebrow" data-i18n="nextLabel">WHAT COMES NEXT</span><h2 data-i18n="nextTitle">One audit service. Two ways in.</h2><div class="channels"><p><strong data-i18n="web">Web dashboard</strong><span data-i18n="webDetail">Submit an HTTPS URL, follow progress, copy a fix.</span></p><p><strong>ASI:One</strong><span data-i18n="agentDetail">Talk to the ShipPulse agent in English or Spanish.</span></p></div></section>
+    </main>
+    <footer><span data-i18n="footer">ShipPulse · Early project preview</span><a href="https://github.com/YonaZakkart/ship-pulse" target="_blank" rel="noopener noreferrer" data-i18n="source">View source ↗</a></footer>
+  </div>
+  <p id="copy-status" role="status" class="copy-status"></p>
+</body>
+</html>
