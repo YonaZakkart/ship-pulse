@@ -1,0 +1,10 @@
+# Allow only the backend's production build inputs into the Docker context.
+**
+!Dockerfile
+!backend/
+!backend/pyproject.toml
+!backend/uv.lock
+!backend/src/
+!backend/src/**
+**/__pycache__/
+**/*.pyc

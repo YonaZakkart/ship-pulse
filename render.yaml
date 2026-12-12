@@ -1,0 +1,14 @@
+# One Free web service; no database, disk, worker, or additional paid resources.
+services:
+  - type: web
+    name: ship-pulse-api
+    runtime: docker
+    branch: main
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeployTrigger: "off"
+    envVars:
+      - key: AGENT_SEED_PHRASE
+        sync: false
