@@ -9,7 +9,7 @@ from uuid import uuid4
 import httpx
 import pytest
 from pydantic import SecretStr
-from test_agent_api import SEED, SENDER, TARGET, incoming, no_network
+from test_agent_api import SEED, SENDER, TARGET, incoming, no_network, public_dns
 from uagents_core.contrib.protocols.chat import ChatAcknowledgement
 
 from shippulse.agent import signed_envelope
@@ -144,6 +144,7 @@ def test_only_successful_new_chats_are_counted(delivered: bool) -> None:
             Settings(agent_seed_phrase=SecretStr(SEED), ms_ingest_key=SecretStr(TEST_KEY)),
             transport=httpx.MockTransport(gateway),
             telemetry_transport=httpx.MockTransport(ingest),
+            callback_resolver=public_dns,
         )
         async with app.router.lifespan_context(app):
             async with httpx.AsyncClient(
@@ -197,6 +198,7 @@ def test_pending_telemetry_does_not_delay_chat_or_shutdown() -> None:
             Settings(agent_seed_phrase=SecretStr(SEED), ms_ingest_key=SecretStr(TEST_KEY)),
             transport=httpx.MockTransport(gateway),
             telemetry_transport=httpx.MockTransport(slow_ingest),
+            callback_resolver=public_dns,
         )
         async with asyncio.timeout(1):
             async with app.router.lifespan_context(app):

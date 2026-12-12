@@ -29,12 +29,20 @@ def incoming(text: str = "hello") -> Envelope:
     return signed_envelope(SENDER, TARGET.address, uuid4(), message)
 
 
+async def public_dns(hostname: str) -> list[str]:
+    return (
+        ["127.0.0.1"]
+        if hostname in ("internal.example", "untrusted.example")
+        else ["93.184.216.34"]
+    )
+
+
 @asynccontextmanager
 async def client_for(
     handler: Callable[[httpx.Request], httpx.Response],
 ) -> AsyncIterator[httpx.AsyncClient]:
     settings = Settings(agent_seed_phrase=SecretStr(SEED), ms_ingest_key=None)
-    app = create_app(settings, transport=httpx.MockTransport(handler))
+    app = create_app(settings, transport=httpx.MockTransport(handler), callback_resolver=public_dns)
     async with app.router.lifespan_context(app):
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://test"
@@ -63,7 +71,8 @@ def test_health_and_no_audit_routes() -> None:
 
 
 @pytest.mark.parametrize("text,locale", [("hello", "en"), ("es: prueba", "es"), ("hola", "es")])
-def test_signed_ack_and_localized_reply(text: str, locale: str) -> None:
+@pytest.mark.parametrize("callback_host", ["agentverse.ai", "chat.example"])
+def test_signed_ack_and_localized_reply(text: str, locale: str, callback_host: str) -> None:
     delivered: list[Envelope] = []
     envelope = incoming(text)
 
@@ -71,8 +80,11 @@ def test_signed_ack_and_localized_reply(text: str, locale: str) -> None:
         if request.method == "GET":
             assert str(request.url) == REGISTRY + SENDER.address
             return httpx.Response(
-                200, json={"endpoints": [{"url": "https://agentverse.ai/v1/submit"}]}
+                200, json={"endpoints": [{"url": f"https://{callback_host}/v1/submit"}]}
             )
+        assert request.url.host == "93.184.216.34"
+        assert request.headers["host"] == callback_host
+        assert request.extensions["sni_hostname"] == callback_host
         delivered.append(Envelope.model_validate_json(request.content))
         return httpx.Response(200, json={})
 
@@ -154,8 +166,7 @@ def test_invalid_json_and_bounded_body() -> None:
     [
         "http://agentverse.ai/submit",
         "https://127.0.0.1/",
-        "https://evil.example/",
-        "https://agentverse.ai.evil.example/",
+        "https://internal.example/",
         "https://agentverse.ai:8443/",
         "https://user:password@agentverse.ai/",
         "https://agentverse.ai/#fragment",

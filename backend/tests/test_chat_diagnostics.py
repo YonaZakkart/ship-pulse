@@ -48,7 +48,7 @@ def test_logs_received_and_rejected_messages_without_private_data(
         ("registry", "registry", "403", "upstream_http_error"),
         ("ack", "ack", "406", "upstream_http_error"),
         ("reply", "reply", "500", "upstream_http_error"),
-        ("callback", "callback_resolution", "none", "sender_requires_agentverse_gateway"),
+        ("callback", "callback_resolution", "none", "callback_nonpublic_address"),
         ("transport", "ack", "none", "upstream_transport_error"),
     ],
 )

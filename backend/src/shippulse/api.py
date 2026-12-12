@@ -16,6 +16,7 @@ from uagents_core.models import Model
 
 from shippulse.admission import Admission
 from shippulse.agent import responses
+from shippulse.callbacks import Resolver, resolve_addresses
 from shippulse.delivery import AgentverseDelivery, DeliveryError
 from shippulse.diagnostics import ChatDiagnostics
 from shippulse.settings import Settings
@@ -29,6 +30,7 @@ def create_app(
     *,
     transport: httpx.AsyncBaseTransport | None = None,
     telemetry_transport: httpx.AsyncBaseTransport | None = None,
+    callback_resolver: Resolver = resolve_addresses,
 ) -> FastAPI:
     settings = settings or Settings()
     identity = Identity.from_seed(settings.agent_seed_phrase.get_secret_value(), 0)
@@ -44,7 +46,9 @@ def create_app(
             transport=transport,
             limits=httpx.Limits(max_connections=4, max_keepalive_connections=4),
         ) as client:
-            app.state.delivery = AgentverseDelivery(client)
+            app.state.delivery = AgentverseDelivery(
+                client, resolver=callback_resolver, callback_transport=transport
+            )
             async with httpx.AsyncClient(
                 timeout=3,
                 follow_redirects=False,

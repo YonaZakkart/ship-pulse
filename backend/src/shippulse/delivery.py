@@ -1,10 +1,10 @@
-"""Reply through trusted Agentverse gateways, never through arbitrary callback URLs."""
-
-from urllib.parse import urlsplit
+"""Reply to the verified sender's registered, public HTTPS callback."""
 
 import httpx
 from pydantic import BaseModel, Field
 from uagents_core.envelope import Envelope
+
+from shippulse.callbacks import CallbackError, Resolver, pin_callback, resolve_addresses
 
 REGISTRY = "https://agentverse.ai/v1/almanac/agents/"
 MAX_RESPONSE_BYTES = 131_072
@@ -28,25 +28,17 @@ class AgentRecord(BaseModel):
     endpoints: list[Endpoint] = Field(default_factory=list, max_length=32)
 
 
-def trusted_gateway(url: str) -> bool:
-    """Only first-party HTTPS gateways are eligible in the connection spike."""
-    try:
-        parsed = urlsplit(url)
-        return (
-            parsed.scheme == "https"
-            and parsed.hostname == "agentverse.ai"
-            and parsed.port in (None, 443)
-            and not parsed.username
-            and not parsed.password
-            and not parsed.fragment
-        )
-    except ValueError:
-        return False
-
-
 class AgentverseDelivery:
-    def __init__(self, client: httpx.AsyncClient) -> None:
+    def __init__(
+        self,
+        client: httpx.AsyncClient,
+        *,
+        resolver: Resolver = resolve_addresses,
+        callback_transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
         self.client = client
+        self.resolver = resolver
+        self.callback_transport = callback_transport
 
     async def send(self, envelopes: list[Envelope]) -> None:
         """Resolve a verified sender once, then deliver ACK and reply in order."""
@@ -60,20 +52,39 @@ class AgentverseDelivery:
                     if len(body) > MAX_RESPONSE_BYTES:
                         raise DeliveryError("registry_response_too_large", phase)
             record = AgentRecord.model_validate_json(body)
-            endpoint = next(
-                (entry.url for entry in record.endpoints if trusted_gateway(entry.url)), None
-            )
+            phase = "callback_resolution"
+            endpoint = None
+            reason = "sender_has_no_endpoints"
+            for entry in record.endpoints:
+                try:
+                    endpoint = await pin_callback(entry.url, self.resolver)
+                    break
+                except CallbackError as error:
+                    reason = str(error)
             if endpoint is None:
-                raise DeliveryError("sender_requires_agentverse_gateway", "callback_resolution")
-            for index, envelope in enumerate(envelopes):
-                phase = "ack" if index == 0 else "reply"
-                async with self.client.stream(
-                    "POST",
-                    endpoint,
-                    content=envelope.model_dump_json(),
-                    headers={"content-type": "application/json"},
-                ) as response:
-                    response.raise_for_status()
+                raise DeliveryError(reason, phase)
+            # A new pool per delivery prevents sharing a TLS connection between
+            # different callback hostnames that happen to resolve to the same IP.
+            async with httpx.AsyncClient(
+                timeout=5,
+                follow_redirects=False,
+                trust_env=False,
+                transport=self.callback_transport,
+                limits=httpx.Limits(max_connections=1, max_keepalive_connections=1),
+            ) as callback:
+                for index, envelope in enumerate(envelopes):
+                    phase = "ack" if index == 0 else "reply"
+                    async with callback.stream(
+                        "POST",
+                        endpoint.url,
+                        content=envelope.model_dump_json(),
+                        headers={
+                            "content-type": "application/json",
+                            "host": endpoint.hostname,
+                        },
+                        extensions={"sni_hostname": endpoint.hostname},
+                    ) as response:
+                        response.raise_for_status()
         except httpx.HTTPStatusError as error:
             raise DeliveryError("upstream_http_error", phase, error.response.status_code) from error
         except httpx.HTTPError as error:
