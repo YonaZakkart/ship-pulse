@@ -112,3 +112,17 @@ A newly handled, verified chat queues the supplied HMAC-based user-count event o
 Counting runs separately from agent delivery with a bounded queue, in-process deduplication, and a three-second deadline. Health checks, ACKs, rejected messages, duplicate deliveries, and failed agent replies do not count. Tracking failures never change a successful agent reply. Pending events can be dropped on restart or queue overflow; this is a best-effort counter, not a durable event log. No synthetic test events are sent to the live counter.
 
 `/health` exposes `shipmas_tracking_enabled` to indicate that a nonempty key is configured. This flag does not confirm that Merry Shipmas has accepted an event. Without a key, no tracking requests are made.
+
+## Agentverse readiness checks
+
+Agentverse probes the registered webhook with `HEAD` and an `x-uagents-address` header. `/health` alone does not prove protocol reachability. Both `/chat` and `/submit` support this probe:
+
+```bash
+curl --head -H 'x-uagents-address: agent1qf0uyp2jv9m9hgnn3wndep7xzvj4j5j2ztkehtpn7hpg5385jcnps74hqxw' https://ship-pulse-api.onrender.com/chat
+```
+
+For the configured address while the application is running, expect HTTP 200, `x-uagents-status: ready`, and `x-uagents-response-time-hint: 15`. An unknown address returns `not-ready`; an omitted address returns `indeterminate`. Probes have no response body, do not deliver messages, and do not count as Merry Shipmas users. They report `not-ready` before startup and after shutdown.
+
+If Agentverse reports the agent as unreachable, check this probe as well as `/health` and the registered endpoint. After deploying a readiness fix, refresh the Agentverse profile before retrying a chat. A passing probe establishes readiness; successful message delivery must still be verified separately.
+
+Protocol reference: [official uAgents ASGI readiness handler](https://github.com/fetchai/uAgents/blob/main/python/src/uagents/asgi.py).

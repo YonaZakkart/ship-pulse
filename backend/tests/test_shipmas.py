@@ -152,6 +152,9 @@ def test_only_successful_new_chats_are_counted(delivered: bool) -> None:
                 health = await client.get("/health")
                 assert health.json()["shipmas_tracking_enabled"] is True
                 assert TEST_KEY not in health.text
+                probe = await client.head("/chat", headers={"x-uagents-address": TARGET.address})
+                assert probe.headers["x-uagents-status"] == "ready"
+                assert app.state.shipmas.queue.empty()
                 assert (await client.post("/chat", content="{}")).status_code == 422
                 ack = signed_envelope(
                     SENDER,

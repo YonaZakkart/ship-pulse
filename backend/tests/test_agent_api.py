@@ -218,3 +218,50 @@ def test_registry_response_is_bounded() -> None:
             ).status_code == 502
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("path", ["/chat", "/submit"])
+@pytest.mark.parametrize(
+    "address,status",
+    [
+        (TARGET.address, "ready"),
+        (SENDER.address, "not-ready"),
+        (None, "indeterminate"),
+    ],
+)
+def test_agentverse_readiness_probe(path: str, address: str | None, status: str) -> None:
+    async def scenario() -> None:
+        async with client_for(no_network) as client:
+            headers = {"x-uagents-address": address} if address is not None else {}
+            response = await client.head(path, headers=headers)
+            assert response.status_code == 200
+            assert response.headers["x-uagents-status"] == status
+            assert response.content == b""
+            if status == "ready":
+                assert response.headers["x-uagents-response-time-hint"] == "15"
+            else:
+                assert "x-uagents-response-time-hint" not in response.headers
+
+    asyncio.run(scenario())
+
+
+def test_readiness_does_not_advertise_an_inactive_application() -> None:
+    async def scenario() -> None:
+        app = create_app(
+            Settings(agent_seed_phrase=SecretStr(SEED), ms_ingest_key=None),
+            transport=httpx.MockTransport(no_network),
+        )
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            headers = {"x-uagents-address": TARGET.address}
+            before = await client.head("/chat", headers=headers)
+            assert before.headers["x-uagents-status"] == "not-ready"
+            async with app.router.lifespan_context(app):
+                running = await client.head("/chat", headers=headers)
+                assert running.headers["x-uagents-status"] == "ready"
+            after = await client.head("/chat", headers=headers)
+            assert after.headers["x-uagents-status"] == "not-ready"
+            assert "x-uagents-response-time-hint" not in after.headers
+
+    asyncio.run(scenario())

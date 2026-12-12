@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 
 import httpx
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 from pydantic import ValidationError
 from pydantic.v1 import ValidationError as LegacyValidationError
 from uagents_core.contrib.protocols.chat import ChatAcknowledgement, ChatMessage, TextContent
@@ -54,15 +54,33 @@ def create_app(
                 tracker = ShipmasTracker(ingest_key, telemetry_client)
                 app.state.shipmas = tracker
                 worker = asyncio.create_task(tracker.run()) if tracker.enabled else None
+                app.state.agent_ready = True
                 try:
                     yield
                 finally:
+                    app.state.agent_ready = False
                     if worker is not None:
                         worker.cancel()
                         with suppress(asyncio.CancelledError):
                             await worker
 
     app = FastAPI(title="ShipPulse", version="0.1.0", lifespan=lifespan)
+    app.state.agent_ready = False
+
+    @app.head("/chat", include_in_schema=False)
+    @app.head("/submit", include_in_schema=False)
+    async def readiness(request: Request) -> Response:
+        address = request.headers.get("x-uagents-address")
+        if not request.app.state.agent_ready:
+            status = "not-ready"
+        elif address is None:
+            status = "indeterminate"
+        else:
+            status = "ready" if address == identity.address else "not-ready"
+        headers = {"x-uagents-status": status}
+        if status == "ready":
+            headers["x-uagents-response-time-hint"] = "15"
+        return Response(status_code=200, headers=headers)
 
     @app.get("/health")
     @app.get("/status", include_in_schema=False)
