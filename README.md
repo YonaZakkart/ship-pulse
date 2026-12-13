@@ -2,11 +2,29 @@
 
 ShipPulse runs small reliability checks for newly deployed web apps. Submit a public HTTPS URL to get measured evidence and actionable configuration snippets in the web dashboard or through the ASI:One agent.
 
-**Status:** conversational audits, plain-language reviews and live-progress support are deployed on Render. This update preserves useful reports for oversized pages, marks limited-download timings as provisional, and lets users reopen their recent report during cooldown without contacting the target again. The changes are verified locally; the updated backend still needs deployment. Acceptance through the ASI:One conversation UI remains pending. No paid AI calls are made.
+**Status:** conversational audits, plain-language reviews, live progress and bounded reports are deployed. Render reports `shippulse-3`; the public dashboard and three owned HTTPS targets passed deployment checks on December 13, 2026. Acceptance through the ASI:One conversation UI remains pending. No paid AI calls are made. See the [validation record and remaining acceptance steps](docs/validation.md).
 
 **[Open the live demo](https://ship-pulse-test.vercel.app/)** · [Illustrative example](https://ship-pulse-test.vercel.app/sample/index.html) · [Original static Space](https://huggingface.co/spaces/YonaZakkart/ship-pulse)
 
 The dashboard contacts the submitted public HTTPS target under the server's resource limits. The separately linked example report uses illustrative numbers and configuration snippets and contacts no target websites. Its before/after toggle is a preview of a later comparison experience, not a measured improvement or persistent audit history.
+
+## Try it
+
+1. Open the live demo; no login is required for the web dashboard.
+2. Enter your public HTTPS app URL and run a check. Watch the elapsed timer and sample count; the free backend can take longer to wake up.
+3. Review the measurements and three suggested next steps. Switch to **Plain language** to read the explanations, actions and verification steps.
+4. Reopen the recent report during the five-minute domain cooldown, or explore the illustrative example without contacting any target.
+
+For the conversational entry point, use the public [ShipPulse Agentverse profile](https://agentverse.ai/agents/details/agent1qf0uyp2jv9m9hgnn3wndep7xzvj4j5j2ztkehtpn7hpg5385jcnps74hqxw/profile). Agentverse conversations have been confirmed by the builder; final ASI:One UI acceptance is tracked separately.
+
+<details>
+<summary>See a real deployed report in Spanish</summary>
+
+![A real ShipPulse report showing ten samples, response timings, HTTPS verification and three recommendations in Spanish](docs/images/live-report-es.png)
+
+Captured from the public dashboard on December 13, 2026 while checking its own Vercel deployment. This is one small observation; its timings and score can change. The screenshot is separate from the illustrative example.
+
+</details>
 
 ## MVP scope
 
@@ -26,6 +44,20 @@ The dashboard contacts the submitted public HTTPS target under the server's reso
 6. Validate the deployed flow and prepare the demo.
 
 The backend uses Python, FastAPI, httpx, and the official `uagents-core` ACP adapter in one process on Render Free. The dashboard runs on Vercel Hobby; the original illustrative preview remains in a free static Space. Audit jobs use temporary in-memory storage and polling.
+
+```mermaid
+flowchart LR
+    Web[Web dashboard] --> API[FastAPI]
+    Chat[ASI:One / Agentverse] --> ACP[Signed ACP adapter]
+    API --> Service[Shared audit service]
+    ACP --> Service
+    Service --> Guard[Public HTTPS guard and pinned connections]
+    Guard --> Measurements[Bounded samples, TLS and headers]
+    Measurements --> Report[Deterministic score and EN/ES advice]
+    Report --> Memory[Temporary in-memory reports]
+    Memory --> API
+    Memory --> ACP
+```
 
 Persistent history, before-and-after comparisons, heavy load testing, queues, server-sent events, and a second AI provider are planned for later iterations.
 
@@ -204,7 +236,7 @@ Limits are fixed by the server:
 
 - 4 KiB input body with a five-second read timeout; only `url` and `locale` are accepted.
 - Four queued/running jobs in total, processed by one background worker in the web process. Outbound inspection concurrency is one, below the maximum of three.
-- Three accepted jobs per client and 20 globally per five minutes; a five-minute cooldown per normalized hostname, including redirect destinations. Agent callers will share this admission service.
+- Three accepted jobs per client and 20 globally per five minutes; a five-minute cooldown per normalized hostname, including redirect destinations. Agent callers share this admission service.
 - At most 20 HTTP requests per job, including redirects, and a 25-second deadline including queue wait. Redirects and failed attempts consume the same request budget as samples.
 - At most one MiB of consumed raw body data per response; bodies are streamed, discarded, and never decompressed or stored. A declared body above the cap is not consumed; an undeclared/streamed body is stopped at the cap. Both preserve observed status/TLS/headers instead of aborting the audit. `body_limited` identifies affected observations and `body_limited_samples` counts affected samples, including limited redirect bodies. Timings stop at the observed part and must not be interpreted as full-download or page-load time. A known exact-size body at the cap is accepted as complete; unknown completion at the cap is conservatively limited. Every stream is closed.
 - Up to 128 reports, retained for 15 minutes after completion/failure. Restart, expiry, or a different instance can produce 404; there is no persistence or report history.
