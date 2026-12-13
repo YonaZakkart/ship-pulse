@@ -68,7 +68,7 @@ Configure `WEB_ORIGINS=["http://127.0.0.1:5173"]` on a local backend and point t
 
 ## Deploy the dashboard to Vercel
 
-Import this repository on the free Hobby plan. Use branch `main`, **Root Directory `web`**, framework **Vite**, Node.js **22.x**, build command `pnpm build`, and output directory `dist`. Leave the install command automatic. No backend functions or paid integrations are required.
+Import this repository on the free Hobby plan. Use branch `main`, **Root Directory `web`**, framework **Vite**, Node.js **22.x**, build command `pnpm build`, and output directory `dist`. Keep dashboard command overrides disabled: `web/vercel.json` sets `pnpm install --frozen-lockfile` for installation. No backend functions or paid integrations are required.
 
 Add these environment variables before deployment (Production and Preview):
 
@@ -77,7 +77,7 @@ VITE_API_BASE_URL=https://ship-pulse-api.onrender.com
 ENABLE_EXPERIMENTAL_COREPACK=1
 ```
 
-The second setting makes Vercel use the pinned pnpm version through [Corepack](https://vercel.com/docs/builds/configure-a-build). You may import **only `web/.env.example`**, which contains these public settings. Do not import the repository's root `.env`: agent identity, Agentverse credentials, AI keys, and Merry Shipmas secrets belong only in the backend. Every `VITE_*` value is public in the browser bundle. Environment changes require a new frontend build.
+The root and frontend `package.json` files both pin pnpm 10.34.10 so Vercel can discover the manager from either directory. The lockfile uses a single YAML document compatible with pnpm 10. The second setting makes Vercel use this pinned version through [Corepack](https://vercel.com/docs/builds/configure-a-build). You may import **only `web/.env.example`**, which contains these public settings. Do not import the repository's root `.env`: agent identity, Agentverse credentials, AI keys, and Merry Shipmas secrets belong only in the backend. Every `VITE_*` value is public in the browser bundle. Environment changes require a new frontend build.
 
 After Vercel assigns the production URL, set **`WEB_ORIGINS` in Render**, using the exact origin without a trailing slash:
 

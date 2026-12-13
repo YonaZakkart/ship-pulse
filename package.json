@@ -1,0 +1,8 @@
+{
+  "name": "shippulse",
+  "private": true,
+  "packageManager": "pnpm@10.34.10",
+  "engines": {
+    "node": "22.x"
+  }
+}
