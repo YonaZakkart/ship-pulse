@@ -173,21 +173,25 @@ class NetworkInspector:
                         declared = int(response.headers.get("content-length", "0"))
                     except ValueError:
                         declared = 0
-                    if declared > self.policy.byte_limit:
-                        raise AuditFailure("response_too_large")
                     received = 0
+                    body_limited = declared > self.policy.byte_limit
                     # Read raw bytes: content decoders never run, including when
                     # a server ignores Accept-Encoding: identity. Retain no body.
-                    async for chunk in response.aiter_raw(chunk_size=16_384):
-                        received += len(chunk)
-                        if received > self.policy.byte_limit:
-                            raise AuditFailure("response_too_large")
+                    if not body_limited:
+                        async for chunk in response.aiter_raw(
+                            chunk_size=min(16_384, self.policy.byte_limit)
+                        ):
+                            received += len(chunk)
+                            if received >= self.policy.byte_limit:
+                                body_limited = declared != received
+                                break
                     observation = Observation(
                         url=public_url(url),
                         status_code=response.status_code,
                         http_version=response.http_version,
                         elapsed_ms=round((time.monotonic() - started) * 1000, 3),
                         response_bytes_raw=received,
+                        body_limited=body_limited,
                         tls=tls,
                         headers={
                             key: response.headers[key][:1024]

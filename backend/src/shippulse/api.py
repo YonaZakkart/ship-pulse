@@ -204,6 +204,8 @@ def create_app(
         if job is None:
             raise HTTPException(404, audit_error("not_found", locale).model_dump())
         response.headers["Cache-Control"] = "no-store"
+        if job.status in ("completed", "failed"):
+            response.headers["Retry-After"] = str(audits.retry_after(job))
         return job
 
     @app.post("/chat")

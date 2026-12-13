@@ -14,6 +14,27 @@ def healthy_metrics():
     )
 
 
+def test_limited_bodies_are_provisional_even_with_complete_tls_and_healthy_headers():
+    metrics = summarize(
+        [Sample(elapsed_ms=100, status_code=200, body_limited=True)] * 10,
+        target=10,
+        requests_used=10,
+        statuses=[200] * 10,
+    )
+    tls = TLSInfo(verified=True, expires_at=datetime(2027, 12, 12, tzinfo=UTC), days_remaining=365)
+    headers = {
+        "strict-transport-security": "max-age=31536000",
+        "x-content-type-options": "nosniff",
+        "cache-control": "no-store",
+        "content-type": "application/json",
+    }
+    report = diagnose(metrics, tls, headers, "en")
+    assert report.provisional and report.grade is None
+    assert report.score <= 89
+    assert metrics.error_rate == 0 and metrics.body_limited_samples == 10
+    assert "not the full download" in report.summary.caveat
+
+
 def test_security_findings_do_not_claim_a_missing_cache_policy_when_it_is_present():
     tls = TLSInfo(verified=True, expires_at=datetime(2027, 12, 12, tzinfo=UTC), days_remaining=365)
     report = diagnose(
@@ -55,7 +76,7 @@ def test_plain_explanation_uses_measured_counts_and_localizes_actions_and_checks
             for f in report.findings
         )
         assert all(f.priority in ("high", "medium", "low") for f in report.findings)
-    assert report.scoring_version == "shippulse-2"
+    assert report.scoring_version == "shippulse-3"
 
 
 def test_cache_example_is_safe_for_a_page_with_unknown_personalization():

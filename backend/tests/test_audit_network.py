@@ -99,6 +99,7 @@ def test_raw_byte_limit_closes_response_without_decompressing(
     class Body(httpx.AsyncByteStream):
         async def __aiter__(self):
             yield b"a" * 17
+            raise AssertionError("Must stop consuming once the byte cap is reached")
 
         async def aclose(self):
             closed.append(True)
@@ -111,8 +112,9 @@ def test_raw_byte_limit_closes_response_without_decompressing(
         transport=httpx.MockTransport(respond),
         resolver=public_dns,
     )
-    with pytest.raises(AuditFailure, match="response_too_large"):
-        asyncio.run(inspector.inspect("https://first.example/", lambda _: None))
+    result = asyncio.run(inspector.inspect("https://first.example/", lambda _: None))
+    assert result.observations[0].body_limited is True
+    assert result.observations[0].response_bytes_raw == 16
     assert closed == [True]
 
     def forbidden_decode(*args, **kwargs):
@@ -130,6 +132,23 @@ def test_raw_byte_limit_closes_response_without_decompressing(
     result = asyncio.run(inspector.inspect("https://first.example/", lambda _: None))
     assert result.observations[0].response_bytes_raw == len(bomb)
     assert "xxxxxxxxxx" not in result.model_dump_json()
+
+
+def test_large_redirect_body_never_bypasses_private_target_validation():
+    sent = []
+
+    def respond(request):
+        sent.append(request)
+        return httpx.Response(
+            302,
+            headers={"content-length": "9999999", "location": "https://internal.example/"},
+            stream=httpx.ByteStream(b""),
+        )
+
+    inspector = NetworkInspector(transport=httpx.MockTransport(respond), resolver=public_dns)
+    with pytest.raises(AuditFailure, match="non_public_target"):
+        asyncio.run(inspector.inspect("https://first.example/", lambda _: None))
+    assert len(sent) == 1
 
 
 def test_real_http_transport_connects_only_to_the_validated_ip(
@@ -150,7 +169,7 @@ def test_real_http_transport_connects_only_to_the_validated_ip(
     assert connected == [("93.184.216.34", 443)]
 
 
-def test_declared_excess_is_rejected_before_reading_and_stream_is_closed() -> None:
+def test_declared_excess_keeps_headers_without_reading_and_closes_stream() -> None:
     closed = []
 
     class Body(httpx.AsyncByteStream):
@@ -165,9 +184,27 @@ def test_declared_excess_is_rejected_before_reading_and_stream_is_closed() -> No
         return httpx.Response(200, headers={"content-length": "1048577"}, stream=Body())
 
     inspector = NetworkInspector(transport=httpx.MockTransport(respond), resolver=public_dns)
-    with pytest.raises(AuditFailure, match="response_too_large"):
-        asyncio.run(inspector.inspect("https://first.example/", lambda _: None))
+    result = asyncio.run(inspector.inspect("https://first.example/", lambda _: None))
+    assert result.observations[0].body_limited is True
+    assert result.observations[0].response_bytes_raw == 0
+    assert result.observations[0].status_code == 200
     assert closed == [True]
+
+
+def test_exact_declared_body_limit_is_not_reported_as_truncated():
+    def respond(request):
+        return httpx.Response(
+            200, headers={"content-length": "16"}, stream=httpx.ByteStream(b"a" * 16)
+        )
+
+    inspector = NetworkInspector(
+        policy=AuditPolicy(byte_limit=16),
+        transport=httpx.MockTransport(respond),
+        resolver=public_dns,
+    )
+    result = asyncio.run(inspector.inspect("https://first.example/", lambda _: None))
+    assert result.observations[0].response_bytes_raw == 16
+    assert result.observations[0].body_limited is False
 
 
 def test_same_host_redirect_rechecks_dns_before_connecting_again() -> None:

@@ -96,6 +96,11 @@ export function Review({
           })}
         </span>
       </div>
+      {!!metrics.body_limited_samples && (
+        <p className="notice" role="note">
+          {t("bodyLimited", { count: metrics.body_limited_samples })}
+        </p>
+      )}
       <div className="review-toolbar">
         <span>{t("readingMode")}</span>
         <fieldset className="segmented" aria-label={t("readingMode")}>

@@ -7,6 +7,21 @@ import { ApiError, runAudit, validPublicUrl } from "./api";
 import type { Locale } from "./i18n";
 import { Review } from "./Review";
 
+function urlKey(value: string): string {
+  try {
+    return new URL(value.trim()).href;
+  } catch {
+    return "";
+  }
+}
+
+interface RecentCheck {
+  key: string;
+  locale: Locale;
+  job: AuditJob;
+  until: number;
+}
+
 export function App() {
   const { t, i18n } = useTranslation();
   const [url, setUrl] = useState("");
@@ -18,6 +33,8 @@ export function App() {
   const [retryAt, setRetryAt] = useState(0);
   const [now, setNow] = useState(() => Date.now());
   const [copyStatus, setCopyStatus] = useState("");
+  const [recent, setRecent] = useState<RecentCheck | null>(null);
+  const [reopened, setReopened] = useState(false);
   const inFlight = useRef(false);
   const controller = useRef<AbortController | null>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -27,12 +44,26 @@ export function App() {
     if (completed && !busy) document.getElementById("report-title")?.focus();
   }, [completed, busy]);
   const retrySeconds = Math.max(0, Math.ceil((retryAt - now) / 1000));
+  const recentSeconds = Math.max(
+    0,
+    Math.ceil(((recent?.until || 0) - now) / 1000),
+  );
+  const canReopen =
+    recent !== null &&
+    recentSeconds > 0 &&
+    recent.locale === locale &&
+    recent.key === urlKey(url);
   useEffect(() => () => controller.current?.abort(), []);
   useEffect(() => {
-    if (!retryAt) return;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
+    const endAt = Math.max(retryAt, recent?.until || 0);
+    if (endAt <= Date.now()) return;
+    const timer = setInterval(() => {
+      const time = Date.now();
+      setNow(time);
+      if (time >= endAt) clearInterval(timer);
+    }, 1000);
     return () => clearInterval(timer);
-  }, [retryAt]);
+  }, [retryAt, recent]);
   useEffect(() => {
     if (!copyStatus) return;
     const timer = setTimeout(() => setCopyStatus(""), 5000);
@@ -40,12 +71,23 @@ export function App() {
   }, [copyStatus]);
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (inFlight.current || retrySeconds > 0) return;
+    if (inFlight.current) return;
     if (!validPublicUrl(url)) {
       setError(new ApiError("invalid_url"));
       input.current?.focus();
       return;
     }
+    if (canReopen && recent) {
+      setJob(recent.job);
+      setError(null);
+      setNotice("");
+      setReopened(true);
+      requestAnimationFrame(() =>
+        document.getElementById("report-title")?.focus(),
+      );
+      return;
+    }
+    if (retrySeconds > 0) return;
     inFlight.current = true;
     const current = new AbortController();
     controller.current = current;
@@ -54,8 +96,23 @@ export function App() {
     setError(null);
     setJob(null);
     setNotice("");
+    setReopened(false);
     try {
-      await runAudit(url.trim(), locale, setJob, current.signal);
+      const finished = await runAudit(
+        url.trim(),
+        locale,
+        setJob,
+        current.signal,
+      );
+      const time = Date.now();
+      setNow(time);
+      if (finished.retryAfter)
+        setRecent({
+          key: urlKey(url),
+          locale,
+          job: finished,
+          until: time + finished.retryAfter * 1000,
+        });
     } catch (failure) {
       if (current.signal.aborted) {
         setJob(null);
@@ -141,14 +198,15 @@ export function App() {
                     setUrl(event.currentTarget.value);
                     setError(null);
                     setRetryAt(0);
+                    setReopened(false);
                   }}
                 />
                 <button
                   className="primary"
                   type="submit"
-                  disabled={busy || retrySeconds > 0}
+                  disabled={busy || (retrySeconds > 0 && !canReopen)}
                 >
-                  {busy ? t("running") : t("run")}
+                  {busy ? t("running") : t(canReopen ? "reopenRecent" : "run")}
                 </button>
               </div>
               <p className="input-help" id="url-help">
@@ -157,17 +215,26 @@ export function App() {
             </form>
             <p className="profile">{t("profile")}</p>
             <p className="wake">{t("wake")}</p>
+            {canReopen && (
+              <p className="input-help">
+                {t("recentAvailable", { seconds: recentSeconds })}
+              </p>
+            )}
           </section>
           {error && (
-            <section id="form-error" className="notice error" role="alert">
-              <h2>{t("errorTitle")}</h2>
-              <p>
-                {t(`error.${error.code}`, {
-                  defaultValue: t("error.internal_error"),
-                })}
-              </p>
+            <section id="form-error" className="notice error">
+              <div role="alert">
+                <h2>{t("errorTitle")}</h2>
+                <p>
+                  {t(`error.${error.code}`, {
+                    defaultValue: t("error.internal_error"),
+                  })}
+                </p>
+              </div>
               {retrySeconds > 0 && (
-                <p>{t("waitSeconds", { seconds: retrySeconds })}</p>
+                <p className="retry-timer" role="timer" aria-live="off">
+                  {t("waitSeconds", { seconds: retrySeconds })}
+                </p>
               )}
             </section>
           )}
@@ -184,11 +251,23 @@ export function App() {
             />
           )}
           {!busy && job?.status === "completed" && job.result && (
-            <Review
-              report={job.result}
-              locale={job.locale}
-              announce={setCopyStatus}
-            />
+            <>
+              {reopened && (
+                <div className="reuse-notice">
+                  <p role="status">{t("recentReopened")}</p>
+                  <p role="timer" aria-live="off">
+                    {t(recentSeconds > 0 ? "recentRetry" : "recentReady", {
+                      seconds: recentSeconds,
+                    })}
+                  </p>
+                </div>
+              )}
+              <Review
+                report={job.result}
+                locale={job.locale}
+                announce={setCopyStatus}
+              />
+            </>
           )}
           {!busy && !job && !error && !notice && (
             <section className="empty">

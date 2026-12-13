@@ -137,6 +137,7 @@ class Observation(BaseModel):
     response_bytes_raw: int
     headers: dict[str, str]
     tls: TLSInfo = Field(default_factory=TLSInfo)
+    body_limited: bool = False
 
 
 class InspectionResult(BaseModel):
@@ -367,6 +368,14 @@ class AuditService:
         self.cleanup()
         job = self._jobs.get(job_id)
         return job.model_copy(deep=True) if job else None
+
+    def retry_after(self, job: AuditJob) -> int:
+        """Report the initial domain's actual remaining cooldown without extending it."""
+        hostname = callback_url(job.url).raw_host.decode("ascii")
+        reserved = self._domains.get(hostname)
+        if reserved is None:
+            return 0
+        return max(0, math.ceil(reserved[0] - self.clock()))
 
     def claim_domain(self, job_id: UUID, hostname: str) -> None:
         self.cleanup()

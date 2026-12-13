@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from shippulse.explanations import PlainAdvice, PlainSummary, plain_advice
 
-SCORING_VERSION = "shippulse-2"
+SCORING_VERSION = "shippulse-3"
 type Grade = Literal[
     "Production Ready", "Needs Caching", "Bottleneck Detected", "Critical", "Review Recommended"
 ]
@@ -28,6 +28,7 @@ class Sample(BaseModel):
     elapsed_ms: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     status_code: int | None = Field(default=None, ge=100, le=599)
     error: Literal["transport"] | None = None
+    body_limited: bool = False
 
 
 class Measurements(BaseModel):
@@ -50,6 +51,7 @@ class Measurements(BaseModel):
     partial: bool
     stop_reason: Literal["complete", "deadline", "request_budget"]
     aborted_samples: int = 0
+    body_limited_samples: int = 0
 
 
 class Evidence(BaseModel):
@@ -112,6 +114,7 @@ def summarize(
         partial=len(samples) < target or stop_reason != "complete",
         stop_reason=stop_reason,
         aborted_samples=aborted_samples,
+        body_limited_samples=sum(sample.body_limited for sample in samples),
     )
 
 
@@ -295,7 +298,12 @@ def diagnose(
     score = max(0, 100 - sum(penalty for _, penalty, _ in issues))
     if metrics.p95_ms is None or (metrics.error_rate or 0) >= 1 or tls.verified is False:
         score = 0
-    provisional = metrics.partial or tls.verified is not True or tls.expires_at is None
+    provisional = (
+        metrics.partial
+        or tls.verified is not True
+        or tls.expires_at is None
+        or metrics.body_limited_samples > 0
+    )
     grade: Grade | None
     if metrics.samples_collected == 0:
         grade = None
@@ -444,5 +452,14 @@ def plain_summary(metrics: Measurements, tls: TLSInfo, locale: Literal["en", "es
             " Faltan muestras o datos del certificado; el resultado es provisional."
             if spanish
             else " Samples or certificate details are incomplete; the result is provisional."
+        )
+    if metrics.body_limited_samples:
+        caveat += (
+            " Se limitó la lectura de cuerpos de respuesta grandes. Los tiempos solo cubren "
+            "la parte observada, no la descarga completa; la puntuación es provisional."
+            if spanish
+            else " Large response bodies were not fully read. "
+            "Timings cover only the observed part, "
+            "not the full download; the score is provisional."
         )
     return PlainSummary(checked=checked, assessment=assessment, caveat=caveat)

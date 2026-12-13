@@ -17,6 +17,29 @@ afterEach(() => {
 });
 
 describe("audit API workflow", () => {
+  it("carries the remaining domain wait from a failed job", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            ...job,
+            status: "failed",
+            error: { code: "http_error" },
+          }),
+          { headers: { "Retry-After": "180" } },
+        ),
+      ),
+    );
+    await expect(
+      runAudit(
+        "https://example.com/",
+        "en",
+        () => {},
+        new AbortController().signal,
+      ),
+    ).rejects.toMatchObject({ code: "http_error", retryAfter: 180 });
+  });
   it("preserves live sample counts and rejects impossible progress", async () => {
     const progress = {
       samples_completed: 3,
@@ -90,6 +113,7 @@ describe("audit API workflow", () => {
       measurements: {
         requested_samples: 10,
         samples_collected: 2,
+        body_limited_samples: 1,
         p50_ms: 32,
         p95_ms: 41,
         max_ms: 41,
@@ -147,6 +171,33 @@ describe("audit API workflow", () => {
     expect(completed.result?.diagnosis?.grade).toBeNull();
     expect(completed.result?.measurements?.partial).toBe(true);
     expect(completed.result?.diagnosis?.findings).toHaveLength(3);
+    expect(completed.result?.measurements?.body_limited_samples).toBe(1);
+    for (const invalid of [-1, 3, 0.5]) {
+      const malformed = {
+        ...result,
+        measurements: { ...result.measurements, body_limited_samples: invalid },
+      };
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue(
+          new Response(
+            JSON.stringify({
+              ...job,
+              status: "completed",
+              result: malformed,
+            }),
+          ),
+        ),
+      );
+      await expect(
+        runAudit(
+          "https://example.com/",
+          "en",
+          () => {},
+          new AbortController().signal,
+        ),
+      ).rejects.toMatchObject({ code: "invalid_response" });
+    }
     for (const invalid of [
       { priority: "urgent" },
       { simple: { title: "Missing action and verification" } },

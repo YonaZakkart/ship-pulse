@@ -61,6 +61,7 @@ class MeasurementRunner:
                 break
             started = time.monotonic()
             previous_requests = budget.used
+            previous_observations = len(budget.responses)
             try:
                 async with asyncio.timeout(remaining):
                     part = await self.network.inspect(
@@ -76,7 +77,15 @@ class MeasurementRunner:
                     stop = "request_budget"
                     break
                 if error.code == "http_error":
-                    samples.append(Sample(error="transport"))
+                    samples.append(
+                        Sample(
+                            error="transport",
+                            body_limited=any(
+                                observation.body_limited
+                                for observation in budget.responses[previous_observations:]
+                            ),
+                        )
+                    )
                     notify("measuring")
                     continue
                 # Security/size/redirect failures always fail closed. They do
@@ -86,6 +95,7 @@ class MeasurementRunner:
                 Sample(
                     elapsed_ms=round((time.monotonic() - started) * 1000, 3),
                     status_code=part.observations[-1].status_code,
+                    body_limited=any(observation.body_limited for observation in part.observations),
                 )
             )
             last = part

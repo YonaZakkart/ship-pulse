@@ -34,6 +34,7 @@ export interface Report {
     error_rate: number | null;
     status_counts: Record<string, number>;
     partial: boolean;
+    body_limited_samples?: number;
     stop_reason: "complete" | "deadline" | "request_budget";
   };
   diagnosis: null | {
@@ -54,6 +55,7 @@ export interface AuditJob {
   stage: "validating" | "inspecting" | "measuring" | "diagnosing";
   result: Report | null;
   error: { code: string } | null;
+  retryAfter?: number;
   progress?: {
     samples_completed: number;
     samples_target: number;
@@ -144,6 +146,15 @@ function parseReport(value: unknown): Report {
   const m = value.measurements;
   const d = value.diagnosis;
   const tls = value.tls;
+  if (
+    m.body_limited_samples !== undefined &&
+    (!numeric(m.body_limited_samples) ||
+      !Number.isInteger(m.body_limited_samples) ||
+      m.body_limited_samples < 0 ||
+      !numeric(m.samples_collected) ||
+      m.body_limited_samples > m.samples_collected)
+  )
+    throw new ApiError("invalid_response");
   if (
     d.summary != null &&
     !textFields(d.summary, ["checked", "assessment", "caveat"])
@@ -267,6 +278,13 @@ const base = (
   import.meta.env.VITE_API_BASE_URL || "https://ship-pulse-api.onrender.com"
 ).replace(/\/+$/, "");
 
+function retryDelay(response: Response): number {
+  const delay = Number(response.headers.get("retry-after"));
+  return Number.isFinite(delay)
+    ? Math.min(3600, Math.max(0, Math.ceil(delay)))
+    : 0;
+}
+
 async function request(
   path: string,
   init: RequestInit,
@@ -309,15 +327,16 @@ async function request(
         /^[a-z_]{1,80}$/.test(body.detail.code)
           ? body.detail.code
           : fallback;
-      const delay = Number(response.headers.get("retry-after"));
-      throw new ApiError(
-        code,
-        Number.isFinite(delay)
-          ? Math.min(3600, Math.max(0, Math.ceil(delay)))
-          : 0,
-      );
+      throw new ApiError(code, retryDelay(response));
     }
-    return parseJob(body);
+    const job = parseJob(body);
+    return {
+      ...job,
+      retryAfter:
+        job.status === "completed" || job.status === "failed"
+          ? retryDelay(response)
+          : 0,
+    };
   } catch (error) {
     if (signal.aborted) throw signal.reason;
     if (error instanceof ApiError) throw error;
@@ -368,7 +387,10 @@ export async function runAudit(
   for (let polls = 0; polls < 40; polls++) {
     if (job.status === "completed") return job;
     if (job.status === "failed")
-      throw new ApiError(job.error?.code || "internal_error");
+      throw new ApiError(
+        job.error?.code || "internal_error",
+        job.retryAfter || 0,
+      );
     await pause(signal);
     const remaining = 120_000 - (Date.now() - started);
     if (remaining <= 0) throw new ApiError("poll_timeout");

@@ -100,6 +100,35 @@ def test_transport_failures_consume_budget_and_security_failures_still_abort() -
         asyncio.run(runner.inspect("https://sample.example/", lambda _: None))
 
 
+def test_limited_redirect_is_counted_even_if_its_next_connection_fails():
+    sent = []
+
+    def respond(request):
+        sent.append(request)
+        if len(sent) == 1:
+            return httpx.Response(
+                302,
+                headers={
+                    "content-length": "9999999",
+                    "location": "/final",
+                },
+                stream=httpx.ByteStream(b""),
+            )
+        if len(sent) == 2:
+            raise httpx.ConnectError("fixture", request=request)
+        return httpx.Response(200, stream=httpx.ByteStream(b""))
+
+    runner = MeasurementRunner(
+        policy=AuditPolicy(target_samples=2),
+        transport=httpx.MockTransport(respond),
+        resolver=public_dns,
+    )
+    result = asyncio.run(runner.inspect("https://sample.example/", lambda _: None))
+    assert result.measurements.transport_errors == 1
+    assert result.measurements.successful_samples == 1
+    assert result.measurements.body_limited_samples == 1
+
+
 def test_tls_metadata_is_captured_before_stream_close() -> None:
     import ssl
 

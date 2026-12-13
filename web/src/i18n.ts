@@ -16,6 +16,14 @@ const en = {
   help: "Public HTTPS URLs only. Keep credentials and private links out of the URL.",
   profile: "10 target samples · 20 requests maximum · 5-minute domain cooldown",
   wake: "The first request may take longer while the free service wakes up.",
+  reopenRecent: "View recent report",
+  recentAvailable:
+    "You can reopen your recent report without another request to the site. A new check is available in {{seconds}} s.",
+  recentReopened: "Showing your previous report; no new check was run.",
+  recentRetry: "You can run a new check in {{seconds}} s.",
+  recentReady: "Showing your previous report. You can now run a new check.",
+  bodyLimited:
+    "{{count}} response checks reached the body-size safety limit. HTTP status, HTTPS and header evidence is retained. Timings cover only the observed part, not a full download; the score is provisional.",
   sample: "Explore an example report",
   sampleHint: "Illustrative data. No website is contacted.",
   awaitingTitle: "Your evidence starts with a URL.",
@@ -200,6 +208,16 @@ const es = {
   profile:
     "Objetivo: 10 muestras · Máximo: 20 peticiones · Espera por dominio: 5 minutos",
   wake: "La primera petición puede tardar más mientras despierta el servicio gratuito.",
+  reopenRecent: "Ver informe reciente",
+  recentAvailable:
+    "Puedes reabrir tu informe reciente sin otra petición al sitio. Podrás iniciar una nueva revisión en {{seconds}} s.",
+  recentReopened:
+    "Mostramos tu informe anterior; no se hizo una revisión nueva.",
+  recentRetry: "Podrás iniciar otra en {{seconds}} s.",
+  recentReady:
+    "Mostramos tu informe anterior. Ya puedes iniciar una revisión nueva.",
+  bodyLimited:
+    "{{count}} comprobaciones alcanzaron el límite de seguridad del cuerpo de respuesta. Se conserva la evidencia HTTP, HTTPS y de cabeceras. Los tiempos solo cubren la parte observada, no una descarga completa; la puntuación es provisional.",
   sample: "Explorar un informe de ejemplo",
   sampleHint: "Datos ilustrativos. No se contacta ningún sitio.",
   awaitingTitle: "La evidencia empieza con una URL.",
