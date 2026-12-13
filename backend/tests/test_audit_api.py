@@ -9,6 +9,7 @@ from pydantic import SecretStr
 from test_agent_api import SEED, no_network, public_dns
 
 from shippulse.api import create_app
+from shippulse.audits import AuditPolicy
 from shippulse.settings import Settings
 
 
@@ -19,7 +20,7 @@ async def api(handler, *, policy=None, resolver=public_dns):
         transport=httpx.MockTransport(no_network),
         audit_transport=httpx.MockTransport(handler),
         audit_resolver=resolver,
-        audit_policy=policy,
+        audit_policy=policy or AuditPolicy(target_samples=1),
     )
     async with app.router.lifespan_context(app):
         async with httpx.AsyncClient(
@@ -33,14 +34,15 @@ def test_create_poll_success_and_no_private_query_or_body() -> None:
         assert request.url.host == "93.184.216.34"
         return httpx.Response(
             200,
-            headers={"x-content-type-options": "nosniff", "set-cookie": "secret"},
+            headers={"x-content-type-options": "nosniff", "set-cookie": "fixture-cookie-secret"},
             stream=httpx.ByteStream(b"secret-body"),
         )
 
     async def scenario():
         async with api(respond) as (app, client):
             response = await client.post(
-                "/audits", json={"url": "https://example.com/?token=private", "locale": "es"}
+                "/audits",
+                json={"url": "https://example.com/?token=fixture-query-secret", "locale": "es"},
             )
             assert response.status_code == 202, response.text
             job = response.json()
@@ -49,8 +51,14 @@ def test_create_poll_success_and_no_private_query_or_body() -> None:
             await app.state.audits.wait_idle()
             polled = await client.get(response.headers["location"])
             assert polled.json()["status"] == "completed"
-            assert polled.json()["result"]["kind"] == "inspection"
-            for private in ["private", "secret", "set-cookie", "token"]:
+            assert polled.json()["result"]["kind"] == "audit"
+            assert polled.json()["result"]["diagnosis"]["mode"] == "deterministic"
+            for private in [
+                "fixture-query-secret",
+                "secret-body",
+                "fixture-cookie-secret",
+                "set-cookie",
+            ]:
                 assert private not in polled.text
             assert polled.headers["cache-control"] == "no-store"
             assert (await client.get("/audits/unknown")).status_code == 404

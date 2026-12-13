@@ -8,12 +8,13 @@ from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import partial
-from typing import Literal
+from typing import Literal, Protocol
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from shippulse.callbacks import CallbackError, callback_url
+from shippulse.reports import Diagnosis, Measurements, TLSInfo, diagnose
 
 type Locale = Literal["en", "es"]
 type ErrorCode = Literal[
@@ -135,14 +136,19 @@ class Observation(BaseModel):
     elapsed_ms: float
     response_bytes_raw: int
     headers: dict[str, str]
+    tls: TLSInfo = Field(default_factory=TLSInfo)
 
 
 class InspectionResult(BaseModel):
     model_config = ConfigDict(frozen=True)
-    kind: Literal["inspection"] = "inspection"
+    kind: Literal["inspection", "audit"] = "inspection"
     final_url: str
     requests_used: int
     observations: list[Observation]
+    measurements: Measurements | None = None
+    tls: TLSInfo = Field(default_factory=TLSInfo)
+    diagnosis: Diagnosis | None = None
+    final_headers: dict[str, str] = Field(default_factory=dict)
 
 
 class AuditJob(BaseModel):
@@ -173,6 +179,7 @@ class AuditPolicy:
     max_requests: int = 20
     max_redirects: int = 3
     byte_limit: int = 1_048_576
+    target_samples: int = 10
 
 
 class AuditFailure(Exception):
@@ -188,7 +195,18 @@ class AuditRejected(AuditFailure):
         self.status_code = status_code
 
 
-type Inspector = Callable[[str, Callable[[str], None]], Awaitable[InspectionResult]]
+type Stage = Literal["validating", "inspecting", "measuring", "diagnosing"]
+
+
+class Inspector(Protocol):
+    def __call__(
+        self,
+        url: str,
+        claim_domain: Callable[[str], None],
+        *,
+        time_budget: float | None = None,
+        progress: Callable[[Stage], None] | None = None,
+    ) -> Awaitable[InspectionResult]: ...
 
 
 class AuditService:
@@ -252,8 +270,25 @@ class AuditService:
                 if remaining <= 0:
                     raise TimeoutError
                 async with asyncio.timeout(remaining):
-                    result = await inspector(url, partial(self.claim_domain, job_id))
-                self._finish(job_id, result=result)
+                    result = await inspector(
+                        url,
+                        partial(self.claim_domain, job_id),
+                        time_budget=remaining,
+                        progress=partial(self._progress, job_id),
+                    )
+                    if result.measurements is not None:
+                        self._progress(job_id, "diagnosing")
+                        result = result.model_copy(
+                            update={
+                                "diagnosis": diagnose(
+                                    result.measurements,
+                                    result.tls,
+                                    result.final_headers,
+                                    job.locale,
+                                )
+                            }
+                        )
+                    self._finish(job_id, result=result)
             except TimeoutError:
                 self.fail(job_id, "deadline_exceeded")
             except asyncio.CancelledError:
@@ -267,6 +302,11 @@ class AuditService:
                 self.fail(job_id, "internal_error")
             finally:
                 self._queue.task_done()
+
+    def _progress(self, job_id: UUID, stage: Stage) -> None:
+        job = self._jobs.get(job_id)
+        if job and job.status == "running":
+            self._jobs[job_id] = job.model_copy(update={"stage": stage})
 
     def cleanup(self) -> None:
         now = self.clock()

@@ -2,7 +2,7 @@
 
 ShipPulse is a conversational reliability agent for newly deployed web apps. Submit an HTTPS URL to get measured evidence and actionable configuration snippets through a web dashboard or ASI:One.
 
-**Status:** the fixed-reply ASI:One connection is verified on Render. A secure inspection API is implemented and tested; deploying and verifying this API is the next step. Latency sampling, scoring, recommendations, and conversational audits are pending. The published static demo still uses illustrative data.
+**Status:** the fixed-reply ASI:One connection and secure inspection API are verified on Render. Bounded sampling, TLS metadata, deterministic scoring, and three bilingual recommendations are implemented and tested; their deployment is pending. The dashboard and conversational audits are in progress. The published static demo still uses illustrative data.
 
 **[Open the demo](https://huggingface.co/spaces/YonaZakkart/ship-pulse)** · [Standalone page](https://yonazakkart-ship-pulse.static.hf.space)
 
@@ -139,9 +139,9 @@ For example, `http_status=502 mode=async stage=delivery ... delivery_phase=ack u
 
 After manually deploying this instrumentation, send one connection message from the normal chat and inspect the new `shippulse.chat` line in Render. This instrumentation provides evidence; it does not itself fix a failed conversation or enable audits.
 
-## Secure inspection API
+## Bounded audit API
 
-This delivery block creates temporary jobs and returns basic HTTP observations. It makes one GET plus up to three redirects, records status, HTTP version, elapsed time, raw bytes, and selected response headers. It does not yet calculate percentiles, a health score, certificate expiry, or recommendations. A `completed` job means the inspection finished, including when the target returned a 4xx or 5xx response.
+An audit requests ten sequential samples, sharing one budget of 20 HTTP requests including redirect hops. Reports contain nearest-rank p50/p95 and maximum latency, sample error rate, HTTP status distribution, selected headers, available TLS certificate metadata, and three recommendations in English or Spanish. Timings include DNS, redirects, fresh HTTPS connections, and bounded raw response transfer. This is a small observation, not a load test. A `completed` job can include HTTP errors or a partial sample; inspect the measurements and coverage fields.
 
 ```bash
 curl -sS https://ship-pulse-api.onrender.com/audits \
@@ -156,7 +156,7 @@ Limits are fixed by the server:
 - 4 KiB input body with a five-second read timeout; only `url` and `locale` are accepted.
 - Four queued/running jobs in total, processed by one background worker in the web process. Outbound inspection concurrency is one, below the maximum of three.
 - Three accepted jobs per client and 20 globally per five minutes; a five-minute cooldown per normalized hostname, including redirect destinations. Agent callers will share this admission service.
-- At most 20 HTTP requests per job, including redirects, and a 25-second deadline including queue wait. This block uses at most four requests; sampling comes next.
+- At most 20 HTTP requests per job, including redirects, and a 25-second deadline including queue wait. Redirects and failed attempts consume the same request budget as samples.
 - One MiB of raw body data per response; bodies are streamed, discarded, and never decompressed or stored. The recorded elapsed time includes connection/TLS and the bounded response transfer, with a fresh connection for each request.
 - Up to 128 reports, retained for 15 minutes after completion/failure. Restart, expiry, or a different instance can produce 404; there is no persistence or report history.
 
@@ -165,3 +165,9 @@ URL and DNS validation use the same public HTTPS guard as agent callbacks. Every
 Client limits use the socket peer and ignore `X-Forwarded-For`. Behind Render, multiple visitors can therefore share a conservative client bucket. Trusted proxy handling can be configured later using verified provider information; accepting a caller-supplied IP would let clients evade limits.
 
 Structural URL errors return 422 without target traffic. DNS/security failures discovered by the worker return a terminal failed job. Admission failures return 429 with `Retry-After`; unknown or expired IDs return 404. Inspect the job's error code instead of polling indefinitely.
+
+## Deterministic diagnosis
+
+No LLM or paid AI service is called. Version `shippulse-1` starts at 100 and subtracts observed error-rate, latency, TLS, header, cache-policy, and coverage penalties. The report contains exactly three evidence-based fixes or maintenance suggestions. Snippets are static examples with explicit scope; nothing is executed on the target.
+
+Missing TLS metadata or partial coverage makes the score provisional and prevents a positive readiness grade. Unknown values stay null. Percentiles use only observed HTTP response timings, including HTTP errors; transport failures contribute to error rate without invented timings. Error rate is null when there are no samples. The score is a heuristic for this small observation, not a security certification or a capacity estimate. Reports describe the last completed response's headers and TLS metadata.

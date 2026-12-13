@@ -29,7 +29,7 @@ def test_worker_timeout_shutdown_and_cleanup_release_capacity() -> None:
     async def scenario() -> None:
         started = asyncio.Event()
 
-        async def blocked(url, claim):
+        async def blocked(url, claim, **kwargs):
             started.set()
             await asyncio.Event().wait()
 

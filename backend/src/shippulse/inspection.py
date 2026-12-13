@@ -1,7 +1,10 @@
 """Inspect a public HTTPS response with a hard request/byte budget and manual redirects."""
 
+import ssl
 import time
 from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from urllib.parse import urljoin
 
 import httpx
@@ -12,6 +15,7 @@ from shippulse.audits import (
     ErrorCode,
     InspectionResult,
     Observation,
+    Stage,
     public_url,
 )
 from shippulse.callbacks import (
@@ -22,6 +26,7 @@ from shippulse.callbacks import (
     pin_callback,
     resolve_addresses,
 )
+from shippulse.reports import TLSInfo
 
 HEADERS = (
     "strict-transport-security",
@@ -39,6 +44,39 @@ HEADERS = (
 REDIRECTS = {301, 302, 303, 307, 308}
 
 
+@dataclass
+class RequestBudget:
+    limit: int
+    used: int = 0
+    responses: list[Observation] = field(default_factory=list)
+
+    def take(self) -> None:
+        if self.used >= self.limit:
+            raise AuditFailure("request_budget_exhausted")
+        self.used += 1
+
+
+def certificate_info(response: httpx.Response) -> TLSInfo:
+    stream = response.extensions.get("network_stream")
+    if stream is None:
+        return TLSInfo()
+    try:
+        obj = stream.get_extra_info("ssl_object")
+        if obj is None:
+            return TLSInfo()
+        context = obj.context
+        verified = context.verify_mode == ssl.CERT_REQUIRED and context.check_hostname
+        certificate = obj.getpeercert()
+        expires = certificate.get("notAfter") if certificate else None
+        if not expires:
+            return TLSInfo(verified=verified)
+        expiry = datetime.fromtimestamp(ssl.cert_time_to_seconds(expires), UTC)
+        days = (expiry - datetime.now(UTC)).total_seconds() / 86400
+        return TLSInfo(verified=verified, expires_at=expiry, days_remaining=round(days, 3))
+    except (AttributeError, ValueError, TypeError, OverflowError):
+        return TLSInfo()
+
+
 class NetworkInspector:
     def __init__(
         self,
@@ -51,7 +89,16 @@ class NetworkInspector:
         self.transport = transport
         self.resolver = resolver
 
-    async def inspect(self, url: str, claim_domain: Callable[[str], None]) -> InspectionResult:
+    async def inspect(
+        self,
+        url: str,
+        claim_domain: Callable[[str], None],
+        *,
+        budget: RequestBudget | None = None,
+        time_budget: float | None = None,
+        progress: Callable[[Stage], None] | None = None,
+    ) -> InspectionResult:
+        budget = budget or RequestBudget(self.policy.max_requests)
         observations: list[Observation] = []
         seen: set[str] = set()
         current = url
@@ -64,7 +111,7 @@ class NetworkInspector:
             if current in seen:
                 raise AuditFailure("redirect_loop")
             seen.add(current)
-            if len(observations) >= self.policy.max_requests:
+            if budget.used >= budget.limit:
                 raise AuditFailure("request_budget_exhausted")
             claim_domain(parsed.raw_host.decode("ascii"))
             try:
@@ -76,8 +123,10 @@ class NetworkInspector:
                     else "dns_unavailable"
                 )
                 raise AuditFailure(code) from error
+            budget.take()
             observation, location = await self._request(current, endpoint)
             observations.append(observation)
+            budget.responses.append(observation)
             if observation.status_code not in REDIRECTS:
                 return InspectionResult(
                     final_url=public_url(current),
@@ -115,6 +164,7 @@ class NetworkInspector:
                     },
                     extensions={"sni_hostname": endpoint.hostname},
                 ) as response:
+                    tls = certificate_info(response)
                     try:
                         declared = int(response.headers.get("content-length", "0"))
                     except ValueError:
@@ -134,6 +184,7 @@ class NetworkInspector:
                         http_version=response.http_version,
                         elapsed_ms=round((time.monotonic() - started) * 1000, 3),
                         response_bytes_raw=received,
+                        tls=tls,
                         headers={
                             key: response.headers[key][:1024]
                             for key in HEADERS

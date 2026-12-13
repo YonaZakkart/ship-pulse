@@ -30,7 +30,7 @@ from shippulse.audits import (
 from shippulse.callbacks import Resolver, resolve_addresses
 from shippulse.delivery import AgentverseDelivery, DeliveryError
 from shippulse.diagnostics import ChatDiagnostics
-from shippulse.inspection import NetworkInspector
+from shippulse.measurement import MeasurementRunner
 from shippulse.settings import Settings
 from shippulse.shipmas import ShipmasTracker
 
@@ -52,7 +52,7 @@ def create_app(
     identity = Identity.from_seed(settings.agent_seed_phrase.get_secret_value(), 0)
     admission = Admission()
     audits = AuditService(policy=audit_policy)
-    inspector = NetworkInspector(
+    inspector = MeasurementRunner(
         policy=audit_policy, transport=audit_transport, resolver=audit_resolver
     )
     ingest_key = settings.ms_ingest_key.get_secret_value() if settings.ms_ingest_key else ""
@@ -116,7 +116,7 @@ def create_app(
     async def health() -> dict[str, str | bool]:
         return {
             "status": "ok",
-            "stage": "secure-inspection",
+            "stage": "audit-measurements",
             "agent_address": identity.address,
             "audits_enabled": audits.running,
             "ai_enabled": False,
