@@ -22,6 +22,35 @@ const en = {
   awaiting:
     "Run a small check of your application, then review the measured evidence and suggested changes.",
   waiting: "Your check is in progress",
+  connecting: "Connecting to the audit service",
+  connectingHelp:
+    "Waiting for the service to accept your check. No target validation has been reported yet.",
+  connectingSlow:
+    "Still connecting. The free service may be waking up; this time is separate from your app's response time.",
+  elapsed: "Elapsed {{time}}",
+  auditSteps: "Check stages",
+  steps: {
+    service: "Connect",
+    queue: "Queue",
+    target: "Validate target",
+    https: "Check HTTPS",
+    samples: "Collect samples",
+    report: "Prepare report",
+  },
+  stepDone: "finished",
+  stepCurrent: "in progress",
+  stepPending: "upcoming",
+  finishedSamples: "{{count}} / {{target}} samples finished",
+  sampleProgress: "Response samples",
+  preparingCheck: "Preparing your check",
+  firstSampleHelp:
+    "Waiting for the first response check to finish. DNS, HTTPS and redirects can take several seconds.",
+  sampleProgressHelp:
+    "The bar counts finished response checks, including failed attempts. It is not a prediction of remaining time.",
+  waitingUpdateHelp:
+    "Waiting for the next progress update. The elapsed timer keeps running.",
+  stopHelp:
+    "Stops waiting on this page. The server may still finish the bounded check.",
   stop: "Stop waiting",
   stopped: "Waiting stopped. The server may still finish the bounded check.",
   queued: "Queued",
@@ -177,6 +206,35 @@ const es = {
   awaiting:
     "Haz una revisión pequeña de tu aplicación y consulta la evidencia medida y los cambios sugeridos.",
   waiting: "Tu revisión está en curso",
+  connecting: "Conectando con el servicio de auditoría",
+  connectingHelp:
+    "Esperando a que el servicio acepte la revisión. Aún no se ha informado una validación del destino.",
+  connectingSlow:
+    "Seguimos conectando. El servicio gratuito puede estar despertando; este tiempo es independiente de la respuesta de tu aplicación.",
+  elapsed: "Transcurrido {{time}}",
+  auditSteps: "Etapas de la revisión",
+  steps: {
+    service: "Conectar",
+    queue: "Cola",
+    target: "Validar destino",
+    https: "Revisar HTTPS",
+    samples: "Tomar muestras",
+    report: "Preparar informe",
+  },
+  stepDone: "terminado",
+  stepCurrent: "en curso",
+  stepPending: "pendiente",
+  finishedSamples: "{{count}} / {{target}} muestras terminadas",
+  sampleProgress: "Muestras de respuesta",
+  preparingCheck: "Preparando la revisión",
+  firstSampleHelp:
+    "Esperando a que termine la primera comprobación. DNS, HTTPS y redirecciones pueden tardar varios segundos.",
+  sampleProgressHelp:
+    "La barra cuenta comprobaciones terminadas, incluidos los intentos fallidos. No predice el tiempo restante.",
+  waitingUpdateHelp:
+    "Esperando la siguiente actualización de progreso. El tiempo transcurrido sigue avanzando.",
+  stopHelp:
+    "Deja de esperar en esta página. El servidor puede terminar la revisión acotada.",
   stop: "Dejar de esperar",
   stopped:
     "Se dejó de esperar. El servidor puede terminar la revisión acotada.",

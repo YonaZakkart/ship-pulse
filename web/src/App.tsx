@@ -1,6 +1,7 @@
 import type { FormEvent } from "react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { AuditProgress } from "./AuditProgress";
 import type { AuditJob } from "./api";
 import { ApiError, runAudit, validPublicUrl } from "./api";
 import type { Locale } from "./i18n";
@@ -11,6 +12,7 @@ export function App() {
   const [url, setUrl] = useState("");
   const [job, setJob] = useState<AuditJob | null>(null);
   const [busy, setBusy] = useState(false);
+  const [startedAt, setStartedAt] = useState(0);
   const [error, setError] = useState<ApiError | null>(null);
   const [notice, setNotice] = useState("");
   const [retryAt, setRetryAt] = useState(0);
@@ -47,6 +49,7 @@ export function App() {
     inFlight.current = true;
     const current = new AbortController();
     controller.current = current;
+    setStartedAt(performance.now());
     setBusy(true);
     setError(null);
     setJob(null);
@@ -174,26 +177,11 @@ export function App() {
             </p>
           )}
           {busy && (
-            <section className="progress" aria-live="polite" aria-atomic="true">
-              <div>
-                <span className="progress-dot" aria-hidden="true" />
-                <h2>{t("waiting")}</h2>
-              </div>
-              <p>
-                {t(
-                  job?.status === "queued"
-                    ? "queued"
-                    : job?.stage || "validating",
-                )}
-              </p>
-              <button
-                type="button"
-                className="secondary"
-                onClick={() => controller.current?.abort()}
-              >
-                {t("stop")}
-              </button>
-            </section>
+            <AuditProgress
+              job={job}
+              startedAt={startedAt}
+              onStop={() => controller.current?.abort()}
+            />
           )}
           {!busy && job?.status === "completed" && job.result && (
             <Review

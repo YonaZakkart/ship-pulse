@@ -63,6 +63,7 @@ def test_health_and_audit_capability() -> None:
             assert response.json()["audits_enabled"] is True
             assert response.json()["ai_enabled"] is False
             assert response.json()["scoring_version"] == "shippulse-2"
+            assert response.json()["progress_enabled"] is True
             assert "seed" not in response.text
             assert (
                 await client.post("/audits", json={"url": "http://example.com"})

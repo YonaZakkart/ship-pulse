@@ -137,6 +137,7 @@ def create_app(
             "audits_enabled": audits.running,
             "ai_enabled": False,
             "scoring_version": SCORING_VERSION,
+            "progress_enabled": True,
             "shipmas_tracking_enabled": bool(ingest_key.strip()),
         }
 

@@ -7,7 +7,7 @@ from typing import Literal
 
 import httpx
 
-from shippulse.audits import AuditFailure, AuditPolicy, InspectionResult, Stage
+from shippulse.audits import AuditFailure, AuditPolicy, InspectionResult, ProgressReporter, Stage
 from shippulse.callbacks import Resolver, resolve_addresses
 from shippulse.inspection import NetworkInspector, RequestBudget
 from shippulse.reports import Sample, summarize
@@ -30,7 +30,7 @@ class MeasurementRunner:
         claim_domain: Callable[[str], None],
         *,
         time_budget: float | None = None,
-        progress: Callable[[Stage], None] | None = None,
+        progress: ProgressReporter | None = None,
     ) -> InspectionResult:
         budget = RequestBudget(self.policy.max_requests)
         duration = self.policy.deadline if time_budget is None else time_budget
@@ -40,9 +40,18 @@ class MeasurementRunner:
         last: InspectionResult | None = None
         stop: Literal["complete", "deadline", "request_budget"] = "complete"
         aborted = 0
-        for index in range(self.policy.target_samples):
+
+        def notify(stage: Stage) -> None:
             if progress:
-                progress("inspecting" if index == 0 else "measuring")
+                progress(stage, samples_completed=len(samples), requests_used=budget.used)
+
+        def network_progress(
+            stage: Stage, *, samples_completed: int | None = None, requests_used: int | None = None
+        ) -> None:
+            notify(stage if not samples else "measuring")
+
+        for index in range(self.policy.target_samples):
+            notify("validating" if index == 0 else "measuring")
             remaining = cutoff - time.monotonic()
             if remaining <= 0:
                 stop = "deadline"
@@ -54,7 +63,9 @@ class MeasurementRunner:
             previous_requests = budget.used
             try:
                 async with asyncio.timeout(remaining):
-                    part = await self.network.inspect(url, claim_domain, budget=budget)
+                    part = await self.network.inspect(
+                        url, claim_domain, budget=budget, progress=network_progress
+                    )
             except TimeoutError:
                 aborted = int(budget.used > previous_requests)
                 stop = "deadline"
@@ -66,6 +77,7 @@ class MeasurementRunner:
                     break
                 if error.code == "http_error":
                     samples.append(Sample(error="transport"))
+                    notify("measuring")
                     continue
                 # Security/size/redirect failures always fail closed. They do
                 # not become a favorable partial report after earlier success.
@@ -77,6 +89,7 @@ class MeasurementRunner:
                 )
             )
             last = part
+            notify("measuring")
         if last is None:
             raise AuditFailure("deadline_exceeded" if stop == "deadline" else "http_error")
         metrics = summarize(

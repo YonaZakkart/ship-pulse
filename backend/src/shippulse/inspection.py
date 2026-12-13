@@ -15,7 +15,7 @@ from shippulse.audits import (
     ErrorCode,
     InspectionResult,
     Observation,
-    Stage,
+    ProgressReporter,
     public_url,
 )
 from shippulse.callbacks import (
@@ -96,7 +96,7 @@ class NetworkInspector:
         *,
         budget: RequestBudget | None = None,
         time_budget: float | None = None,
-        progress: Callable[[Stage], None] | None = None,
+        progress: ProgressReporter | None = None,
     ) -> InspectionResult:
         budget = budget or RequestBudget(self.policy.max_requests)
         observations: list[Observation] = []
@@ -114,6 +114,8 @@ class NetworkInspector:
             if budget.used >= budget.limit:
                 raise AuditFailure("request_budget_exhausted")
             claim_domain(parsed.raw_host.decode("ascii"))
+            if progress:
+                progress("validating", requests_used=budget.used)
             try:
                 endpoint = await pin_callback(current, self.resolver)
             except CallbackError as error:
@@ -124,6 +126,8 @@ class NetworkInspector:
                 )
                 raise AuditFailure(code) from error
             budget.take()
+            if progress:
+                progress("inspecting", requests_used=budget.used)
             observation, location = await self._request(current, endpoint)
             observations.append(observation)
             budget.responses.append(observation)

@@ -54,6 +54,12 @@ export interface AuditJob {
   stage: "validating" | "inspecting" | "measuring" | "diagnosing";
   result: Report | null;
   error: { code: string } | null;
+  progress?: {
+    samples_completed: number;
+    samples_target: number;
+    requests_used: number;
+    request_limit: number;
+  } | null;
 }
 
 export class ApiError extends Error {
@@ -223,6 +229,27 @@ function parseJob(value: unknown): AuditJob {
     )
   )
     throw new ApiError("invalid_response");
+  if (value.progress != null) {
+    const p = value.progress;
+    const integer = (item: unknown): item is number =>
+      numeric(item) && Number.isInteger(item);
+    if (
+      !record(p) ||
+      !integer(p.samples_completed) ||
+      !integer(p.samples_target) ||
+      !integer(p.requests_used) ||
+      !integer(p.request_limit) ||
+      p.samples_target < 1 ||
+      p.samples_target > 20 ||
+      p.samples_completed < 0 ||
+      p.samples_completed > p.samples_target ||
+      p.request_limit < 1 ||
+      p.request_limit > 20 ||
+      p.requests_used < p.samples_completed ||
+      p.requests_used > p.request_limit
+    )
+      throw new ApiError("invalid_response");
+  }
   const result = value.result ? parseReport(value.result) : null;
   const error =
     record(value.error) && text(value.error.code)

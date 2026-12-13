@@ -17,6 +17,69 @@ afterEach(() => {
 });
 
 describe("audit API workflow", () => {
+  it("preserves live sample counts and rejects impossible progress", async () => {
+    const progress = {
+      samples_completed: 3,
+      samples_target: 10,
+      requests_used: 4,
+      request_limit: 20,
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            ...job,
+            status: "failed",
+            error: { code: "deadline_exceeded" },
+            progress,
+          }),
+        ),
+      ),
+    );
+    const updates: unknown[] = [];
+    await expect(
+      runAudit(
+        "https://example.com/",
+        "en",
+        (next) => updates.push(next.progress),
+        new AbortController().signal,
+      ),
+    ).rejects.toMatchObject({ code: "deadline_exceeded" });
+    expect(updates).toEqual([progress]);
+    for (const bad of [
+      { ...progress, samples_completed: 11 },
+      { ...progress, samples_completed: -1 },
+      { ...progress, samples_completed: 1.5 },
+      { ...progress, samples_target: 0 },
+      { ...progress, request_limit: 21 },
+      { ...progress, requests_used: 21 },
+      { ...progress, requests_used: 2 },
+    ]) {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue(
+          new Response(
+            JSON.stringify({
+              ...job,
+              status: "failed",
+              error: { code: "deadline_exceeded" },
+              progress: bad,
+            }),
+          ),
+        ),
+      );
+      await expect(
+        runAudit(
+          "https://example.com/",
+          "en",
+          () => {},
+          new AbortController().signal,
+        ),
+      ).rejects.toMatchObject({ code: "invalid_response" });
+    }
+  });
+
   it("accepts a measured report and preserves unknown metadata and partial coverage", async () => {
     const result = {
       kind: "audit",

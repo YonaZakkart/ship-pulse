@@ -151,6 +151,14 @@ class InspectionResult(BaseModel):
     final_headers: dict[str, str] = Field(default_factory=dict)
 
 
+class AuditProgress(BaseModel):
+    model_config = ConfigDict(frozen=True)
+    samples_completed: int = Field(default=0, ge=0, le=20)
+    samples_target: int = Field(default=10, ge=1, le=20)
+    requests_used: int = Field(default=0, ge=0, le=20)
+    request_limit: int = Field(default=20, ge=1, le=20)
+
+
 class AuditJob(BaseModel):
     model_config = ConfigDict(frozen=True)
     id: UUID
@@ -163,6 +171,7 @@ class AuditJob(BaseModel):
     finished_at: datetime | None = None
     result: InspectionResult | None = None
     error: AuditError | None = None
+    progress: AuditProgress = Field(default_factory=AuditProgress)
 
 
 @dataclass(frozen=True)
@@ -198,6 +207,16 @@ class AuditRejected(AuditFailure):
 type Stage = Literal["validating", "inspecting", "measuring", "diagnosing"]
 
 
+class ProgressReporter(Protocol):
+    def __call__(
+        self,
+        stage: Stage,
+        *,
+        samples_completed: int | None = None,
+        requests_used: int | None = None,
+    ) -> None: ...
+
+
 class Inspector(Protocol):
     def __call__(
         self,
@@ -205,7 +224,7 @@ class Inspector(Protocol):
         claim_domain: Callable[[str], None],
         *,
         time_budget: float | None = None,
-        progress: Callable[[Stage], None] | None = None,
+        progress: ProgressReporter | None = None,
     ) -> Awaitable[InspectionResult]: ...
 
 
@@ -271,7 +290,7 @@ class AuditService:
                 self._jobs[job_id] = job.model_copy(
                     update={
                         "status": "running",
-                        "stage": "inspecting",
+                        "stage": "validating",
                         "started_at": datetime.now(UTC),
                     }
                 )
@@ -312,10 +331,26 @@ class AuditService:
             finally:
                 self._queue.task_done()
 
-    def _progress(self, job_id: UUID, stage: Stage) -> None:
+    def _progress(
+        self,
+        job_id: UUID,
+        stage: Stage,
+        *,
+        samples_completed: int | None = None,
+        requests_used: int | None = None,
+    ) -> None:
         job = self._jobs.get(job_id)
         if job and job.status == "running":
-            self._jobs[job_id] = job.model_copy(update={"stage": stage})
+            current = job.progress
+            snapshot = AuditProgress(
+                samples_completed=current.samples_completed
+                if samples_completed is None
+                else samples_completed,
+                samples_target=current.samples_target,
+                requests_used=current.requests_used if requests_used is None else requests_used,
+                request_limit=current.request_limit,
+            )
+            self._jobs[job_id] = job.model_copy(update={"stage": stage, "progress": snapshot})
 
     def cleanup(self) -> None:
         now = self.clock()
@@ -366,7 +401,13 @@ class AuditService:
         if count >= self.policy.client_limit or global_count >= self.policy.global_limit:
             raise AuditRejected("rate_limited", self.policy.window)
         job = AuditJob(
-            id=uuid4(), url=public_url(str(parsed)), locale=locale, created_at=datetime.now(UTC)
+            id=uuid4(),
+            url=public_url(str(parsed)),
+            locale=locale,
+            created_at=datetime.now(UTC),
+            progress=AuditProgress(
+                samples_target=self.policy.target_samples, request_limit=self.policy.max_requests
+            ),
         )
         self.claim_domain(job.id, parsed.raw_host.decode("ascii"))
         self._clients[client] = (client_expiry, count + 1)
