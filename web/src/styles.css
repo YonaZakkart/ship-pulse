@@ -648,3 +648,59 @@ td {
     flex-wrap: wrap;
   }
 }
+
+.review-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  border-block: 1px solid var(--border);
+  padding: 16px 0;
+  margin-bottom: 24px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.plain-summary {
+  border-left: 3px solid var(--accent);
+  padding: 4px 0 4px 20px;
+  margin: 0 0 28px;
+}
+.plain-summary h3 {
+  font-size: 16px;
+}
+.plain-summary p {
+  font-size: 14px;
+  color: var(--muted);
+  margin: 12px 0 0;
+}
+.plain-summary .assessment {
+  color: var(--text);
+}
+.plain-summary .summary-caveat {
+  font-size: 12px;
+}
+.finding-actions {
+  font-size: 14px;
+  margin: 16px 0 20px;
+}
+.finding-actions dt {
+  font-weight: 600;
+  margin-top: 12px;
+}
+.finding-actions dd {
+  margin: 4px 0 0;
+  color: var(--muted);
+}
+.technical-example {
+  margin-top: 16px;
+}
+.priority-high {
+  color: var(--warning);
+}
+
+.review-toolbar fieldset {
+  margin: 0;
+  border: 0;
+  min-width: 0;
+}

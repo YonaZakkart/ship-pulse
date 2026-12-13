@@ -104,6 +104,7 @@ def report_text(job: AuditJob) -> str:
             "Needs Caching": "Necesita caché",
             "Bottleneck Detected": "Cuello de botella detectado",
             "Critical": "Crítico",
+            "Review Recommended": "Conviene revisar la configuración",
         }[grade]
     unknown = "No medido" if spanish else "Not measured"
 
@@ -131,6 +132,10 @@ def report_text(job: AuditJob) -> str:
         f"{labels[3]}: {errors} | HTTP: {status or unknown}",
         f"TLS: {tls} | {'Caducidad' if spanish else 'Expiry'}: {expiry}",
     ]
+    if diagnosis.summary:
+        lines.extend(
+            [diagnosis.summary.checked, diagnosis.summary.assessment, diagnosis.summary.caveat]
+        )
     if metrics.partial:
         lines.append(
             "Muestra parcial; no demuestra capacidad bajo carga."

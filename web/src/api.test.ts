@@ -41,11 +41,23 @@ describe("audit API workflow", () => {
         provisional: true,
         mode: "deterministic",
         scoring_version: "shippulse-1",
+        summary: {
+          checked: "Two checks completed.",
+          assessment: "No failures in the observed checks.",
+          caveat: "Partial sample.",
+        },
         findings: [1, 2, 3].map((n) => ({
           code: `fixture-${n}`,
           kind: "maintenance",
           title: "Fixture",
           explanation: "Fixture evidence",
+          priority: "medium",
+          simple: {
+            title: "Plain title",
+            meaning: "Observed evidence",
+            action: "Review settings",
+            check: "Repeat later",
+          },
           evidence: [{ metric: "samples", value: 2 }],
           snippet: {
             language: "http",
@@ -72,6 +84,35 @@ describe("audit API workflow", () => {
     expect(completed.result?.diagnosis?.grade).toBeNull();
     expect(completed.result?.measurements?.partial).toBe(true);
     expect(completed.result?.diagnosis?.findings).toHaveLength(3);
+    for (const invalid of [
+      { priority: "urgent" },
+      { simple: { title: "Missing action and verification" } },
+    ]) {
+      const malformed = structuredClone(result);
+      const first = malformed.diagnosis.findings[0];
+      if (!first) throw new Error("Fixture must contain findings");
+      Object.assign(first, invalid);
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue(
+          new Response(
+            JSON.stringify({
+              ...job,
+              status: "completed",
+              result: malformed,
+            }),
+          ),
+        ),
+      );
+      await expect(
+        runAudit(
+          "https://example.com/",
+          "en",
+          () => {},
+          new AbortController().signal,
+        ),
+      ).rejects.toMatchObject({ code: "invalid_response" });
+    }
   });
 
   it("stops polling after the bounded number of reads", async () => {

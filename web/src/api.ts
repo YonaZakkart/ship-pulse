@@ -7,6 +7,13 @@ export interface Finding {
   explanation: string;
   evidence: { metric: string; value: number }[];
   snippet: { language: string; code: string; scope: string };
+  priority?: "high" | "medium" | "low";
+  simple?: {
+    title: string;
+    meaning: string;
+    action: string;
+    check: string;
+  } | null;
 }
 export interface Report {
   kind: "audit" | "inspection";
@@ -36,6 +43,7 @@ export interface Report {
     mode: "deterministic";
     scoring_version: string;
     findings: Finding[];
+    summary?: { checked: string; assessment: string; caveat: string } | null;
   };
 }
 export interface AuditJob {
@@ -89,12 +97,15 @@ const numeric = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value);
 const optionalNumber = (value: unknown) => value === null || numeric(value);
 const text = (value: unknown): value is string => typeof value === "string";
+const textFields = (value: unknown, keys: string[]): boolean =>
+  record(value) && keys.every((key) => text(value[key]));
 const idPattern = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 const grades = [
   "Production Ready",
   "Needs Caching",
   "Bottleneck Detected",
   "Critical",
+  "Review Recommended",
 ];
 
 function parseReport(value: unknown): Report {
@@ -127,6 +138,11 @@ function parseReport(value: unknown): Report {
   const m = value.measurements;
   const d = value.diagnosis;
   const tls = value.tls;
+  if (
+    d.summary != null &&
+    !textFields(d.summary, ["checked", "assessment", "caveat"])
+  )
+    throw new ApiError("invalid_response");
   if (
     !numeric(m.samples_collected) ||
     !numeric(m.requested_samples) ||
@@ -178,6 +194,13 @@ function parseReport(value: unknown): Report {
       !text(f.snippet.language) ||
       !text(f.snippet.code) ||
       !text(f.snippet.scope)
+    )
+      throw new ApiError("invalid_response");
+    if (
+      (f.priority !== undefined &&
+        !["high", "medium", "low"].includes(String(f.priority))) ||
+      (f.simple != null &&
+        !textFields(f.simple, ["title", "meaning", "action", "check"]))
     )
       throw new ApiError("invalid_response");
   }

@@ -8,8 +8,12 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-SCORING_VERSION = "shippulse-1"
-type Grade = Literal["Production Ready", "Needs Caching", "Bottleneck Detected", "Critical"]
+from shippulse.explanations import PlainAdvice, PlainSummary, plain_advice
+
+SCORING_VERSION = "shippulse-2"
+type Grade = Literal[
+    "Production Ready", "Needs Caching", "Bottleneck Detected", "Critical", "Review Recommended"
+]
 
 
 class TLSInfo(BaseModel):
@@ -66,6 +70,8 @@ class Finding(BaseModel):
     explanation: str
     evidence: list[Evidence] = Field(min_length=1, max_length=4)
     snippet: Snippet
+    priority: Literal["high", "medium", "low"] = "low"
+    simple: PlainAdvice | None = None
 
 
 class Diagnosis(BaseModel):
@@ -75,6 +81,7 @@ class Diagnosis(BaseModel):
     grade: Grade | None
     provisional: bool
     findings: list[Finding] = Field(min_length=3, max_length=3)
+    summary: PlainSummary | None = None
 
 
 def summarize(
@@ -223,7 +230,7 @@ SNIPPETS: dict[str, tuple[Literal["bash", "http", "json"], str]] = {
         "Content-Security-Policy-Report-Only: default-src 'self'; "
         "object-src 'none'; base-uri 'self'",
     ),
-    "cache": ("http", "Cache-Control: public, max-age=31536000, immutable"),
+    "cache": ("http", "Cache-Control: private, no-cache"),
     "cache_maintenance": ("http", "Cache-Control: private, no-store"),
 }
 
@@ -290,18 +297,32 @@ def diagnose(
         score = 0
     provisional = metrics.partial or tls.verified is not True or tls.expires_at is None
     grade: Grade | None
-    if score < 40 or (metrics.error_rate or 0) >= 0.5:
+    if metrics.samples_collected == 0:
+        grade = None
+    elif score < 40 or (metrics.error_rate or 0) >= 0.5:
         grade = "Critical"
     elif provisional:
         score = min(score, 89)
         grade = None
     elif score < 70 or (metrics.error_rate or 0) > 0 or (metrics.p95_ms or 0) >= 1500:
         grade = "Bottleneck Detected"
-    elif score < 90 or not cache_present:
+    elif not cache_present:
         grade = "Needs Caching"
+    elif score < 90 or issues:
+        grade = "Review Recommended"
     else:
         grade = "Production Ready"
-    selected = issues[:3]
+
+    # Urgent failures first; penalties rank findings within the same priority.
+    def urgency(issue: tuple[str, int, list[Evidence]]) -> int:
+        code, penalty, _ = issue
+        if code in ("availability", "tls_invalid") or (code == "tls_expiry" and penalty >= 10):
+            return 2
+        if code in ("latency", "tls_expiry", "hsts", "csp", "coverage", "tls_metadata"):
+            return 1
+        return 0
+
+    selected = sorted(issues, key=lambda issue: (urgency(issue), issue[1]), reverse=True)[:3]
     fallbacks: list[tuple[str, dict[str, float | int | None]]] = [
         ("baseline", {"p95_ms": metrics.p95_ms, "samples": metrics.samples_collected}),
         ("cache_maintenance", {"cache_control_present": int(cache_present)}),
@@ -317,7 +338,7 @@ def diagnose(
         )
     findings = []
     spanish = locale == "es"
-    for code, _, evidence in selected:
+    for code, penalty, evidence in selected:
         text = TEXT[code]
         language, snippet = SNIPPETS.get(code, ("bash", CURL))
         scope = "Example to review and adapt; never executed by ShipPulse."
@@ -325,9 +346,11 @@ def diagnose(
             scope = "Ejemplo para revisar y adaptar; ShipPulse no lo ejecuta."
         if code == "cache":
             scope = (
-                "Solo recursos públicos versionados; nunca datos personalizados."
+                "Punto de partida privado para páginas; usa no-store para datos sensibles. "
+                "La caché pública prolongada es solo para archivos públicos versionados."
                 if spanish
-                else "Public versioned assets only; never personalized content."
+                else "Private starting point for pages; use no-store for sensitive data. "
+                "Long-lived public caching is only for versioned public files."
             )
         elif code == "cache_maintenance":
             scope = (
@@ -345,6 +368,81 @@ def diagnose(
                 explanation=text[2 + int(spanish)],
                 evidence=evidence,
                 snippet=Snippet(language=language, code=snippet, scope=scope),
+                priority=("low", "medium", "high")[urgency((code, penalty, evidence))],
+                simple=plain_advice(code, locale),
             )
         )
-    return Diagnosis(score=score, grade=grade, provisional=provisional, findings=findings)
+    return Diagnosis(
+        score=score,
+        grade=grade,
+        provisional=provisional,
+        findings=findings,
+        summary=plain_summary(metrics, tls, locale),
+    )
+
+
+def plain_summary(metrics: Measurements, tls: TLSInfo, locale: Literal["en", "es"]) -> PlainSummary:
+    spanish = locale == "es"
+    count, target = metrics.samples_collected, metrics.requested_samples
+    checked = (
+        f"Hicimos {count} comprobaciones de respuesta de las {target} previstas en esta dirección. "
+        "Revisamos tiempos, errores, conexión cifrada e indicaciones que la respuesta da "
+        "al navegador."
+        if spanish
+        else f"We made {count} response checks out of {target} planned at this address. "
+        "We reviewed timings, errors, the encrypted connection and browser instructions "
+        "in the response."
+    )
+    failures = metrics.http_errors + metrics.transport_errors
+    if count == 0:
+        assessment = (
+            "No reunimos respuestas suficientes para evaluar la dirección. Esto no "
+            "confirma que la aplicación esté caída."
+            if spanish
+            else "We did not collect responses to assess this address. This does not "
+            "confirm an application outage."
+        )
+    elif failures:
+        assessment = (
+            f"Observamos fallos en {failures} de las {count} comprobaciones. "
+            "Revisa primero esos fallos."
+            if spanish
+            else f"We observed failures in {failures} of {count} checks. "
+            "Review these failures first."
+        )
+    else:
+        assessment = (
+            f"Las {count} comprobaciones respondieron sin fallos. "
+            "Las recomendaciones indican qué conviene revisar o mantener."
+            if spanish
+            else f"All {count} checks responded without failures. "
+            "The recommendations explain what to review or maintain."
+        )
+    if metrics.p95_ms is not None and metrics.p95_ms >= 500:
+        assessment += (
+            " Algunas respuestas tardaron más; esta prueba no identifica la causa."
+            if spanish
+            else " Some responses were slow; this check does not identify the cause."
+        )
+    if tls.verified is False:
+        assessment += (
+            " No se pudo verificar una conexión cifrada válida."
+            if spanish
+            else " A valid encrypted connection could not be verified."
+        )
+    caveat = (
+        "Es una muestra pequeña de una sola dirección. No mide toda la aplicación ni su "
+        "capacidad con muchos visitantes. "
+        "La puntuación orienta; no certifica seguridad ni disponibilidad."
+        if spanish
+        else "This is a small sample of one address. It does not measure the entire app "
+        "or its capacity with many visitors. "
+        "The score is guidance, not a security or availability certification."
+    )
+    if metrics.partial or tls.verified is not True or tls.expires_at is None:
+        caveat += (
+            " Faltan muestras o datos del certificado; el resultado es provisional."
+            if spanish
+            else " Samples or certificate details are incomplete; the result is provisional."
+        )
+    return PlainSummary(checked=checked, assessment=assessment, caveat=caveat)

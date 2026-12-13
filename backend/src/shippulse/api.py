@@ -33,6 +33,7 @@ from shippulse.chat import ChatAudits
 from shippulse.delivery import AgentverseDelivery, DeliveryError
 from shippulse.diagnostics import ChatDiagnostics
 from shippulse.measurement import MeasurementRunner
+from shippulse.reports import SCORING_VERSION
 from shippulse.settings import Settings
 from shippulse.shipmas import ShipmasTracker
 
@@ -135,6 +136,7 @@ def create_app(
             "agent_address": identity.address,
             "audits_enabled": audits.running,
             "ai_enabled": False,
+            "scoring_version": SCORING_VERSION,
             "shipmas_tracking_enabled": bool(ingest_key.strip()),
         }
 

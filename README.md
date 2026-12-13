@@ -2,7 +2,7 @@
 
 ShipPulse runs small reliability checks for newly deployed web apps. Submit a public HTTPS URL to get measured evidence and actionable configuration snippets in the web dashboard or through the ASI:One agent.
 
-**Status:** the live dashboard on Vercel and audit API on Render are verified together in a real browser. Reports include bounded sampling, TLS metadata, deterministic scoring, and three bilingual recommendations. Conversational audits are implemented and tested locally; deploying this backend update and verifying a real ASI:One conversation are still required. No paid AI calls are made.
+**Status:** the live dashboard and API are verified together in a real browser. Conversational audits are deployed on Render and the user has confirmed real URL diagnoses through Agentverse; acceptance through the ASI:One conversation UI remains pending. This update adds a plain-language reading mode and improved diagnosis rules, verified locally and awaiting backend deployment. No paid AI calls are made.
 
 **[Open the live demo](https://ship-pulse-test.vercel.app/)** · [Illustrative example](https://ship-pulse-test.vercel.app/sample/index.html) · [Original static Space](https://huggingface.co/spaces/YonaZakkart/ship-pulse)
 
@@ -66,6 +66,8 @@ pnpm --dir web build
 
 Configure `WEB_ORIGINS=["http://127.0.0.1:5173"]` on a local backend and point the frontend's `VITE_API_BASE_URL` to it for local browser integration. Never copy the root `.env` into `web/`. Only the language preference is persisted in the browser; URLs and reports are not saved. Requests use no browser credentials, submission is never automatically retried, and polling has a fixed upper bound. A linked example report is clearly marked as illustrative.
 
+Completed reviews include **Technical / Plain language** reading controls. Plain language explains what was checked, what the observations mean, what to do, and how to verify a change. It keeps the same score and measurements, with technical snippets available on demand. Switching modes does not start another audit. Reports from older backends remain readable in technical mode; the plain-language control becomes available when the report includes the new explanations. Report text retains the language requested when the audit was created.
+
 ## Deploy the dashboard to Vercel
 
 Import this repository on the free Hobby plan. Use branch `main`, **Root Directory `web`**, framework **Vite**, Node.js **22.x**, build command `pnpm build`, and output directory `dist`. Keep dashboard command overrides disabled: `web/vercel.json` sets `pnpm install --frozen-lockfile` for installation. No backend functions or paid integrations are required.
@@ -123,7 +125,7 @@ Messages are capped at 64 KiB, text at 4,000 characters, and in-flight conversat
 1. In Render, select **New → Blueprint** and connect this repository on `main`. The root `render.yaml` defines one Docker web service named `ship-pulse-api` with **plan: free**. Keep the repository root as the build context.
 2. Review the resource list: one Free web service, no database, disk, worker, or paid resources. Copy `AGENT_SEED_PHRASE` from your local `.env` to the requested secret field. Neither `AGENTVERSE_API_KEY` nor `ASI_ONE_API_KEY` is needed by the running service.
 3. Deploy the Blueprint. Automatic deployments are disabled to preserve shared build minutes; later code changes require **Manual Deploy → Deploy latest commit**.
-4. Open `https://YOUR-SERVICE.onrender.com/health`. Expect `status: ok`, your public `agent_address`, `stage: chat-audits`, `audits_enabled: true`, and `ai_enabled: false`. The stage identifies this backend update; verify an actual ASI:One conversation separately.
+4. Open `https://YOUR-SERVICE.onrender.com/health`. Expect `status: ok`, your public `agent_address`, `stage: chat-audits`, `scoring_version: shippulse-2`, `audits_enabled: true`, and `ai_enabled: false`. The scoring version identifies the plain-language diagnosis update; verify an actual ASI:One conversation separately.
 5. Use `https://YOUR-SERVICE.onrender.com/chat` for the subsequent Agentverse FastAPI registration step. Complete external verification before claiming ASI:One support is live.
 
 Render's free instance hours, bandwidth, and build minutes are shared across a workspace, including existing projects. Free compute alone does not prevent bandwidth/build overages when a payment method is attached. Verify Billing and available quotas before deployment; if the workspace can incur charges, use a separate free workspace without a payment method instead. Do not modify or pause existing projects for this service. See [Render's free service limits](https://render.com/docs/free).
@@ -136,7 +138,7 @@ Free services sleep when idle and lose in-memory state on restart. Wake-up time 
 - Agent webhook: `https://ship-pulse-api.onrender.com/chat`
 - Public agent address: `agent1qf0uyp2jv9m9hgnn3wndep7xzvj4j5j2ztkehtpn7hpg5385jcnps74hqxw`
 
-Registration, active status, and a real fixed-reply conversation were verified on Agentverse/ASI:One before this update. Health confirms process availability and identity. After manually deploying this update, open **ShipPulse → Chat with Agent** and send `es: Audita https://ship-pulse-test.vercel.app/`. Expect an acknowledgement/progress message and then a measured report. Wait at least five minutes before testing the same domain in English (`en: Audit ...`), because web and chat share the domain cooldown. Real EN/ES report delivery remains a deployment acceptance check.
+Registration and active status are verified. The user confirmed a real URL diagnosis through **ShipPulse → Chat with Agent** after deploying the conversational auditor. The public listing now describes audit capabilities and uses audit starter prompts. Health confirms process availability and identity. Send `es: Audita https://ship-pulse-test.vercel.app/` for an acknowledgement/progress message followed by the measured report. Wait at least five minutes before testing the same domain in English (`en: Audit ...`), because web and chat share the domain cooldown. Real EN/ES delivery from the ASI:One conversation UI remains an acceptance check.
 
 To register or update the same identity explicitly from a local checkout:
 
@@ -209,6 +211,10 @@ Structural URL errors return 422 without target traffic. DNS/security failures d
 
 ## Deterministic diagnosis
 
-No LLM or paid AI service is called. Version `shippulse-1` starts at 100 and subtracts observed error-rate, latency, TLS, header, cache-policy, and coverage penalties. The report contains exactly three evidence-based fixes or maintenance suggestions. Snippets are static examples with explicit scope; nothing is executed on the target.
+No LLM or paid AI service is called. Version `shippulse-2` starts at 100 and subtracts observed error-rate, latency, TLS, header, cache-policy, and coverage penalties. Findings are ordered by urgency and then penalty within a priority group. The report contains exactly three evidence-based fixes or maintenance suggestions, each with plain-language meaning, action and verification steps. Snippets are static examples with explicit scope; nothing is executed on the target.
+
+The `Review Recommended` grade covers configuration findings when a cache policy is already present, avoiding an unsupported `Needs Caching` diagnosis. No collected samples produces an inconclusive provisional grade rather than asserting a confirmed outage. Missing cache-policy advice starts with a private, revalidated page example; long-lived public caching is reserved for versioned public assets. CSP report-only mode is explicitly described as observation rather than enforcement. The conversation report also includes the shared plain-language summary.
+
+Deploy the frontend before manually updating Render: it accepts both older reports and the new optional explanation fields and grade. An older frontend may reject the new grade. After the frontend is ready, use **Manual Deploy → Deploy latest commit** in Render and confirm `/health` reports `scoring_version: shippulse-2`. No new environment variables or paid services are required.
 
 Missing TLS metadata or partial coverage makes the score provisional and prevents a positive readiness grade. Unknown values stay null. Percentiles use only observed HTTP response timings, including HTTP errors; transport failures contribute to error rate without invented timings. Error rate is null when there are no samples. The score is a heuristic for this small observation, not a security certification or a capacity estimate. Reports describe the last completed response's headers and TLS metadata.

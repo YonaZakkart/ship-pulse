@@ -5,6 +5,76 @@ from datetime import UTC, datetime
 from shippulse.reports import Sample, TLSInfo, diagnose, summarize
 
 
+def healthy_metrics():
+    return summarize(
+        [Sample(elapsed_ms=100, status_code=200)] * 10,
+        target=10,
+        requests_used=10,
+        statuses=[200] * 10,
+    )
+
+
+def test_security_findings_do_not_claim_a_missing_cache_policy_when_it_is_present():
+    tls = TLSInfo(verified=True, expires_at=datetime(2027, 12, 12, tzinfo=UTC), days_remaining=365)
+    report = diagnose(
+        healthy_metrics(), tls, {"cache-control": "no-store", "content-type": "text/html"}, "en"
+    )
+    assert report.grade == "Review Recommended"
+    assert "cache" not in [f.code for f in report.findings]
+
+
+def test_urgent_certificate_issue_precedes_smaller_latency_and_availability_penalties():
+    metrics = summarize(
+        [Sample(elapsed_ms=2000, status_code=200)] * 9 + [Sample(elapsed_ms=2000, status_code=503)],
+        target=10,
+        requests_used=10,
+        statuses=[200] * 9 + [503],
+    )
+    tls = TLSInfo(verified=True, expires_at=datetime(2026, 12, 12, tzinfo=UTC), days_remaining=-1)
+    report = diagnose(metrics, tls, {}, "es")
+    assert report.findings[0].code == "tls_expiry"
+    assert report.findings[0].priority == "high"
+
+
+def test_missing_observations_do_not_assert_a_critical_outage():
+    metrics = summarize([], target=10, requests_used=0, statuses=[], stop_reason="deadline")
+    report = diagnose(metrics, TLSInfo(), {}, "es")
+    assert report.grade is None and report.provisional
+    assert "no confirma" in report.summary.assessment
+
+
+def test_plain_explanation_uses_measured_counts_and_localizes_actions_and_checks():
+    tls = TLSInfo(verified=True, expires_at=datetime(2027, 12, 12, tzinfo=UTC), days_remaining=365)
+    for locale, expected in (("es", "comprobaciones"), ("en", "checks")):
+        report = diagnose(healthy_metrics(), tls, {"content-type": "text/html"}, locale)
+        assert "10" in report.summary.checked and expected in report.summary.checked
+        assert report.summary.caveat
+        assert len(report.findings) == 3
+        assert all(
+            f.simple.title and f.simple.meaning and f.simple.action and f.simple.check
+            for f in report.findings
+        )
+        assert all(f.priority in ("high", "medium", "low") for f in report.findings)
+    assert report.scoring_version == "shippulse-2"
+
+
+def test_cache_example_is_safe_for_a_page_with_unknown_personalization():
+    tls = TLSInfo(verified=True, expires_at=datetime(2027, 12, 12, tzinfo=UTC), days_remaining=365)
+    report = diagnose(
+        healthy_metrics(),
+        tls,
+        {
+            "strict-transport-security": "max-age=31536000",
+            "x-content-type-options": "nosniff",
+            "content-type": "application/json",
+        },
+        "en",
+    )
+    cache = next(f for f in report.findings if f.code == "cache")
+    assert "private" in cache.snippet.code
+    assert "immutable" not in cache.snippet.code
+
+
 def test_nearest_rank_percentiles_and_error_accounting() -> None:
     samples = [Sample(elapsed_ms=float(n), status_code=200) for n in range(1, 11)]
     samples.append(Sample(error="transport"))

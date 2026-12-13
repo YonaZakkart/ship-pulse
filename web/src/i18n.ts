@@ -52,6 +52,28 @@ const en = {
   expires: "Expires {{date}}",
   findings: "Three clear next steps.",
   findingsNote: "Observed evidence, then an action to review.",
+  readingMode: "Reading mode",
+  technical: "Technical",
+  simpleLanguage: "Plain language",
+  simpleUnavailable:
+    "Plain-language explanations require the updated backend. This report remains available in technical mode.",
+  whatWeChecked: "What we checked and what it means",
+  whatToDo: "What to do",
+  howToCheck: "How to check the change",
+  technicalExample: "Show technical example and scope",
+  technicalHeaders: "Show technical response headers",
+  findingsPriority: "The most urgent issues come first.",
+  simpleLatency: "Response time (slower checks)",
+  simpleErrors: "Checks that failed",
+  simpleTls: "Encrypted connection",
+  simpleP50: "Typical response",
+  milliseconds:
+    "ms means milliseconds: 1,000 ms is one second. The response-time value describes the slower end of this small sample.",
+  priority: {
+    high: "High priority",
+    medium: "Medium priority",
+    low: "Follow up",
+  },
   fix: "Review",
   maintenance: "Maintain",
   copy: "Copy snippet",
@@ -97,6 +119,7 @@ const en = {
     "Needs Caching": "Needs Caching",
     "Bottleneck Detected": "Bottleneck Detected",
     Critical: "Critical",
+    "Review Recommended": "Configuration review recommended",
   },
   error: {
     invalid_url:
@@ -185,6 +208,28 @@ const es = {
   expires: "Caduca el {{date}}",
   findings: "Tres siguientes pasos claros.",
   findingsNote: "Primero la evidencia, después una acción para revisar.",
+  readingMode: "Modo de lectura",
+  technical: "Técnico",
+  simpleLanguage: "Lenguaje simple",
+  simpleUnavailable:
+    "Las explicaciones sencillas requieren el backend actualizado. Este informe sigue disponible en modo técnico.",
+  whatWeChecked: "Qué revisamos y qué significa",
+  whatToDo: "Qué hacer",
+  howToCheck: "Cómo comprobar el cambio",
+  technicalExample: "Ver ejemplo técnico y su alcance",
+  technicalHeaders: "Ver cabeceras técnicas de la respuesta",
+  findingsPriority: "Primero los problemas más urgentes.",
+  simpleLatency: "Tiempo de respuesta (casos lentos)",
+  simpleErrors: "Comprobaciones que fallaron",
+  simpleTls: "Conexión cifrada",
+  simpleP50: "Respuesta habitual",
+  milliseconds:
+    "ms significa milisegundos: 1.000 ms es un segundo. El tiempo mostrado describe las respuestas más lentas de esta pequeña muestra.",
+  priority: {
+    high: "Prioridad alta",
+    medium: "Prioridad media",
+    low: "Seguimiento",
+  },
   fix: "Revisar",
   maintenance: "Mantener",
   copy: "Copiar snippet",
@@ -230,6 +275,7 @@ const es = {
     "Needs Caching": "Requiere revisar la caché",
     "Bottleneck Detected": "Cuello de botella detectado",
     Critical: "Crítico",
+    "Review Recommended": "Conviene revisar la configuración",
   },
   error: {
     invalid_url:
