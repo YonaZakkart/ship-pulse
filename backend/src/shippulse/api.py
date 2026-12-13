@@ -8,6 +8,7 @@ from uuid import UUID
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import ValidationError
 from pydantic.v1 import ValidationError as LegacyValidationError
 from uagents_core.contrib.protocols.chat import ChatAcknowledgement, ChatMessage, TextContent
@@ -93,6 +94,15 @@ def create_app(
 
     app = FastAPI(title="ShipPulse", version="0.1.0", lifespan=lifespan)
     app.add_middleware(ChatDiagnostics)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.web_origins,
+        allow_methods=["GET", "POST"],
+        allow_headers=["Content-Type"],
+        expose_headers=["Location", "Retry-After"],
+        allow_credentials=False,
+        max_age=600,
+    )
     app.state.agent_ready = False
     app.state.audits = audits
 

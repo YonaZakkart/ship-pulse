@@ -2,7 +2,7 @@
 
 ShipPulse is a conversational reliability agent for newly deployed web apps. Submit an HTTPS URL to get measured evidence and actionable configuration snippets through a web dashboard or ASI:One.
 
-**Status:** the fixed-reply ASI:One connection and secure inspection API are verified on Render. Bounded sampling, TLS metadata, deterministic scoring, and three bilingual recommendations are implemented and tested; their deployment is pending. The dashboard and conversational audits are in progress. The published static demo still uses illustrative data.
+**Status:** the fixed-reply ASI:One connection and secure inspection API are verified on Render. Bounded sampling, TLS metadata, deterministic scoring, and three bilingual recommendations are implemented and tested; their deployment is pending. The bilingual dashboard is implemented and browser-tested, ready for Vercel deployment. Conversational audits are pending. The published static demo still uses illustrative data.
 
 **[Open the demo](https://huggingface.co/spaces/YonaZakkart/ship-pulse)** · [Standalone page](https://yonazakkart-ship-pulse.static.hf.space)
 
@@ -39,7 +39,7 @@ The MVP is developed directly on `main`, with one verified commit per delivery b
 python3 -m http.server 8080 --directory spaces/demo
 ```
 
-Open `http://localhost:8080`. No dependencies or API keys are required for the demo. The initial MVP dashboard will be built separately from this static preview.
+Open `http://localhost:8080`. No dependencies or API keys are required for the demo. The live-audit dashboard source lives separately in `web/`; its example report is a frozen copy of this preview.
 
 ## Republish the demo
 
@@ -51,6 +51,43 @@ python3 -m venv .venv
 ```
 
 The deployment script creates a public static Space and uploads only the four files in `spaces/demo/`. It refuses to change the SDK of an existing non-static Space. It never uploads the repository root or reads application API keys. Review the live page after publication; a running Space alone does not verify the UI.
+
+## Run the dashboard locally
+
+The frontend uses React, strict TypeScript, Vite, and i18next. Use Node.js 22.12 or newer within the 22.x line and the pnpm version pinned in `web/package.json`.
+
+```bash
+pnpm --dir web install --frozen-lockfile
+pnpm --dir web dev
+pnpm --dir web check
+pnpm --dir web test
+pnpm --dir web build
+```
+
+Configure `WEB_ORIGINS=["http://127.0.0.1:5173"]` on a local backend and point the frontend's `VITE_API_BASE_URL` to it for local browser integration. Never copy the root `.env` into `web/`. Only the language preference is persisted in the browser; URLs and reports are not saved. Requests use no browser credentials, submission is never automatically retried, and polling has a fixed upper bound. A linked example report is clearly marked as illustrative.
+
+## Deploy the dashboard to Vercel
+
+Import this repository on the free Hobby plan. Use branch `main`, **Root Directory `web`**, framework **Vite**, Node.js **22.x**, build command `pnpm build`, and output directory `dist`. Leave the install command automatic. No backend functions or paid integrations are required.
+
+Add these environment variables before deployment (Production and Preview):
+
+```dotenv
+VITE_API_BASE_URL=https://ship-pulse-api.onrender.com
+ENABLE_EXPERIMENTAL_COREPACK=1
+```
+
+The second setting makes Vercel use the pinned pnpm version through [Corepack](https://vercel.com/docs/builds/configure-a-build). You may import **only `web/.env.example`**, which contains these public settings. Do not import the repository's root `.env`: agent identity, Agentverse credentials, AI keys, and Merry Shipmas secrets belong only in the backend. Every `VITE_*` value is public in the browser bundle. Environment changes require a new frontend build.
+
+After Vercel assigns the production URL, set **`WEB_ORIGINS` in Render**, using the exact origin without a trailing slash:
+
+```json
+["https://YOUR-ACTUAL-PROJECT.vercel.app"]
+```
+
+Then use **Manual Deploy → Deploy latest commit** for `ship-pulse-api`. Its `/health` must report `stage: audit-measurements`. Without a configured allowed origin, the API denies browser cross-origin access. CORS permits only GET/POST and Content-Type, exposes Location/Retry-After, and does not enable credentials. Preview domains require separate explicit allowlisting if needed; do not use a wildcard.
+
+The production domain under Vercel's Domains section is the public demo URL. Verify it in a private browser window without a Vercel login, then submit one owned public HTTPS URL. A successful build alone does not verify the deployed API connection. The free Render service may sleep, and in-memory jobs disappear on restart.
 
 ## Run the backend connection spike
 
@@ -82,7 +119,7 @@ Messages are capped at 64 KiB, text at 4,000 characters, delivery at 15 seconds,
 1. In Render, select **New → Blueprint** and connect this repository on `main`. The root `render.yaml` defines one Docker web service named `ship-pulse-api` with **plan: free**. Keep the repository root as the build context.
 2. Review the resource list: one Free web service, no database, disk, worker, or paid resources. Copy `AGENT_SEED_PHRASE` from your local `.env` to the requested secret field. Neither `AGENTVERSE_API_KEY` nor `ASI_ONE_API_KEY` is needed by this connection spike.
 3. Deploy the Blueprint. Automatic deployments are disabled to preserve shared build minutes; later code changes require **Manual Deploy → Deploy latest commit**.
-4. Open `https://YOUR-SERVICE.onrender.com/health`. Expect `status: ok`, your public `agent_address`, `stage: secure-inspection`, `audits_enabled: true`, and `ai_enabled: false`. Here, `audits_enabled` means the inspection worker is running; it does not mean the chat can produce audit reports yet.
+4. Open `https://YOUR-SERVICE.onrender.com/health`. Expect `status: ok`, your public `agent_address`, `stage: audit-measurements`, `audits_enabled: true`, and `ai_enabled: false`. Here, `audits_enabled` means the inspection worker is running; it does not mean the chat can produce audit reports yet.
 5. Use `https://YOUR-SERVICE.onrender.com/chat` for the subsequent Agentverse FastAPI registration step. Complete external verification before claiming ASI:One support is live.
 
 Render's free instance hours, bandwidth, and build minutes are shared across a workspace, including existing projects. Free compute alone does not prevent bandwidth/build overages when a payment method is attached. Verify Billing and available quotas before deployment; if the workspace can incur charges, use a separate free workspace without a payment method instead. Do not modify or pause existing projects for this service. See [Render's free service limits](https://render.com/docs/free).
