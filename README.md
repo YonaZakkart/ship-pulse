@@ -1,12 +1,12 @@
 # ShipPulse
 
-ShipPulse is a conversational reliability agent for newly deployed web apps. Submit an HTTPS URL to get measured evidence and actionable configuration snippets through a web dashboard or ASI:One.
+ShipPulse runs small reliability checks for newly deployed web apps. Submit a public HTTPS URL to get measured evidence and actionable configuration snippets in the web dashboard. Conversational audits through ASI:One are the next delivery block.
 
-**Status:** the fixed-reply ASI:One connection and secure inspection API are verified on Render. Bounded sampling, TLS metadata, deterministic scoring, and three bilingual recommendations are implemented and tested; their deployment is pending. The bilingual dashboard is implemented and browser-tested, ready for Vercel deployment. Conversational audits are pending. The published static demo still uses illustrative data.
+**Status:** the live dashboard on Vercel and audit API on Render are verified together in a real browser. Reports include bounded sampling, TLS metadata, deterministic scoring, and three bilingual recommendations. The ASI:One agent still returns a fixed connection reply; conversational audits are pending. No paid AI calls are made.
 
-**[Open the demo](https://huggingface.co/spaces/YonaZakkart/ship-pulse)** · [Standalone page](https://yonazakkart-ship-pulse.static.hf.space)
+**[Open the live demo](https://ship-pulse-test.vercel.app/)** · [Illustrative example](https://ship-pulse-test.vercel.app/sample/index.html) · [Original static Space](https://huggingface.co/spaces/YonaZakkart/ship-pulse)
 
-The demo uses illustrative numbers and configuration snippets. Its before/after toggle is a preview of a later comparison experience, not a measured improvement or persistent audit history. It contacts no target websites and consumes no AI credits.
+The dashboard contacts the submitted public HTTPS target under the server's resource limits. The separately linked example report uses illustrative numbers and configuration snippets and contacts no target websites. Its before/after toggle is a preview of a later comparison experience, not a measured improvement or persistent audit history.
 
 ## MVP scope
 
@@ -25,7 +25,7 @@ The demo uses illustrative numbers and configuration snippets. Its before/after 
 5. Connect the conversational agent to the shared audit service.
 6. Validate the deployed flow and prepare the demo.
 
-The planned backend uses Python, FastAPI, uAgents, and httpx. The backend is prepared for Render Free using FastAPI and the official `uagents-core` ACP adapter in one process. The demo uses a free static Space. The web dashboard will deploy to Vercel. Initial audit jobs will use temporary in-memory storage and polling.
+The backend uses Python, FastAPI, httpx, and the official `uagents-core` ACP adapter in one process on Render Free. The dashboard runs on Vercel Hobby; the original illustrative preview remains in a free static Space. Audit jobs use temporary in-memory storage and polling.
 
 Persistent history, before-and-after comparisons, heavy load testing, queues, server-sent events, and a second AI provider are planned for later iterations.
 

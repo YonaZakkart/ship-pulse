@@ -147,6 +147,7 @@ h1 {
   align-items: center;
   gap: 16px;
   flex-wrap: wrap;
+  margin-bottom: 24px;
 }
 .report-heading .eyebrow {
   margin-bottom: 3px;
