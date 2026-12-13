@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360" role="img" aria-labelledby="title description">
+  <title id="title">ShipPulse — Ship with evidence.</title>
+  <desc id="description">A mint pulse on a dark background. Response times, HTTPS and three practical next steps for your deployment.</desc>
+  <defs>
+    <pattern id="grid" width="48" height="48" patternUnits="userSpaceOnUse">
+      <path d="M48 0H0V48" fill="none" stroke="#2a3848" stroke-width="1"/>
+    </pattern>
+    <clipPath id="pulse-area"><rect x="815" y="48" width="337" height="264" rx="12"/></clipPath>
+  </defs>
+  <rect x="1" y="1" width="1198" height="358" rx="18" fill="#0b1017" stroke="#2a3848" stroke-width="2"/>
+  <g font-family="Arial, Helvetica, sans-serif">
+    <path d="M48 74h12l8-20 12 38 8-20h16" fill="none" stroke="#83dfb0" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="120" y="87" fill="#edf2f7" font-size="32" font-weight="700" letter-spacing="-1">ShipPulse</text>
+    <text x="48" y="170" fill="#edf2f7" font-size="58" font-weight="700" letter-spacing="-2">Ship with evidence.</text>
+    <text x="48" y="216" fill="#a7b5c6" font-size="23">Response times. HTTPS. Three next steps.</text>
+    <path d="M48 256h680" stroke="#2a3848"/>
+    <text x="48" y="299" fill="#83dfb0" font-size="15" font-weight="700" letter-spacing="3">DEPLOY. MEASURE. IMPROVE.</text>
+    <text x="680" y="299" fill="#a7b5c6" font-size="15">EN / ES</text>
+  </g>
+  <g clip-path="url(#pulse-area)">
+    <rect x="815" y="48" width="337" height="264" fill="url(#grid)"/>
+    <path d="M815 184h79l37-88 47 167 38-116 27 37h109" fill="none" stroke="#83dfb0" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>
