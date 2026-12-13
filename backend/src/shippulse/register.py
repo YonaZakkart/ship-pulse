@@ -1,4 +1,4 @@
-"""Register the deployed connection spike without printing local credentials."""
+"""Register the deployed audit agent without printing local credentials."""
 
 import argparse
 import os
@@ -37,6 +37,10 @@ def main() -> None:
             raise SystemExit(
                 "The deployed and local agent identities differ; registration aborted."
             )
+        if health.json().get("stage") != "chat-audits" or not health.json().get("audits_enabled"):
+            raise SystemExit(
+                "Deploy the conversational auditor before updating its public listing."
+            )
 
     api_key = os.environ.get("AGENTVERSE_API_KEY") or dotenv_values(".env").get(
         "AGENTVERSE_API_KEY"
@@ -61,17 +65,30 @@ def main() -> None:
                 agentverse_api_key=api_key,
             ),
             track_interactions=False,
-            description="ShipPulse connection preview, in English and Spanish.",
+            description=(
+                "Audit a public HTTPS app: measured latency, TLS, score and three fixes. EN/ES."
+            ),
             readme=(
                 "# ShipPulse\n\n"
                 "A reliability assistant for newly deployed web applications.\n\n"
                 "## Current capabilities\n"
-                "This connection preview replies with a fixed confirmation in English or Spanish. "
-                "Live URL audits, measurements, and AI diagnosis are not enabled yet.\n\n"
+                "Send one public HTTPS URL. ShipPulse runs bounded reliability checks and returns "
+                "p50/p95/max latency, error rate, HTTP statuses, TLS evidence, "
+                "a deterministic score "
+                "and exactly three recommendations with configuration snippets. "
+                "An initial acknowledgement is followed by the report in the same conversation. "
+                "English and Spanish are supported, without paid AI calls.\n\n"
+                "Checks share the dashboard's SSRF guard, rate limits and five-minute domain "
+                "cooldown. Reports and language preferences are temporary; "
+                "the free host may sleep. "
+                "This small sample is not a load test or security certification.\n\n"
                 "Prefix your message with `en:` or `es:` to choose a language. "
                 "Do not send credentials or private URLs.\n"
             ),
-            starter_prompts=["en: Check the connection", "es: Comprueba la conexión"],
+            starter_prompts=[
+                "en: Audit https://ship-pulse-test.vercel.app/",
+                "es: Audita https://ship-pulse-test.vercel.app/",
+            ],
             metadata={"is_public": "True"},
         )
     except AgentverseRequestError as error:

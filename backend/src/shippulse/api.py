@@ -17,7 +17,7 @@ from uagents_core.identity import Identity
 from uagents_core.models import Model
 
 from shippulse.admission import Admission
-from shippulse.agent import responses
+from shippulse.agent import PROGRESS, ConversationLocales, audit_input, responses
 from shippulse.audits import (
     AuditErrorResponse,
     AuditJob,
@@ -29,6 +29,7 @@ from shippulse.audits import (
     audit_error,
 )
 from shippulse.callbacks import Resolver, resolve_addresses
+from shippulse.chat import ChatAudits
 from shippulse.delivery import AgentverseDelivery, DeliveryError
 from shippulse.diagnostics import ChatDiagnostics
 from shippulse.measurement import MeasurementRunner
@@ -52,6 +53,7 @@ def create_app(
     settings = settings or Settings()
     identity = Identity.from_seed(settings.agent_seed_phrase.get_secret_value(), 0)
     admission = Admission()
+    locales = ConversationLocales()
     audits = AuditService(policy=audit_policy)
     inspector = MeasurementRunner(
         policy=audit_policy, transport=audit_transport, resolver=audit_resolver
@@ -70,6 +72,8 @@ def create_app(
             app.state.delivery = AgentverseDelivery(
                 client, resolver=callback_resolver, callback_transport=transport
             )
+            chat_audits = ChatAudits(identity, audits, admission, app.state.delivery)
+            app.state.chat_audits = chat_audits
             async with httpx.AsyncClient(
                 timeout=3,
                 follow_redirects=False,
@@ -86,6 +90,7 @@ def create_app(
                     yield
                 finally:
                     app.state.agent_ready = False
+                    await chat_audits.stop()
                     await audits.stop()
                     if worker is not None:
                         worker.cancel()
@@ -126,7 +131,7 @@ def create_app(
     async def health() -> dict[str, str | bool]:
         return {
             "status": "ok",
-            "stage": "audit-measurements",
+            "stage": "chat-audits",
             "agent_address": identity.address,
             "audits_enabled": audits.running,
             "ai_enabled": False,
@@ -250,10 +255,24 @@ def create_app(
             request.state.chat_stage = "duplicate"
             return {"status": "duplicate"}
         success = False
+        deferred = False
         request.state.chat_stage = "delivery"
         try:
+            locale = locales.choose(envelope.sender, envelope.session, text)
+            url, prompt = audit_input(text, locale)
             async with asyncio.timeout(15):
-                await request.app.state.delivery.send(responses(identity, envelope, message))
+                await request.app.state.delivery.send(
+                    responses(
+                        identity,
+                        envelope,
+                        message,
+                        text=prompt if prompt else PROGRESS[locale],
+                        terminal=url is None,
+                    )
+                )
+            if url is not None:
+                request.app.state.chat_audits.launch(envelope, url, locale, key)
+                deferred = True
             success = True
             request.app.state.shipmas.record(envelope.sender)
         except (DeliveryError, TimeoutError) as error:
@@ -265,7 +284,8 @@ def create_app(
                 request.state.chat_reason = "delivery_timeout"
             raise HTTPException(502, "agent_delivery_unavailable") from error
         finally:
-            admission.leave(key, success)
+            if not deferred:
+                admission.leave(key, success)
         request.state.chat_stage = "accepted"
         return {"status": "accepted"}
 

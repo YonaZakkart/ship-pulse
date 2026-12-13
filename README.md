@@ -1,8 +1,8 @@
 # ShipPulse
 
-ShipPulse runs small reliability checks for newly deployed web apps. Submit a public HTTPS URL to get measured evidence and actionable configuration snippets in the web dashboard. Conversational audits through ASI:One are the next delivery block.
+ShipPulse runs small reliability checks for newly deployed web apps. Submit a public HTTPS URL to get measured evidence and actionable configuration snippets in the web dashboard or through the ASI:One agent.
 
-**Status:** the live dashboard on Vercel and audit API on Render are verified together in a real browser. Reports include bounded sampling, TLS metadata, deterministic scoring, and three bilingual recommendations. The ASI:One agent still returns a fixed connection reply; conversational audits are pending. No paid AI calls are made.
+**Status:** the live dashboard on Vercel and audit API on Render are verified together in a real browser. Reports include bounded sampling, TLS metadata, deterministic scoring, and three bilingual recommendations. Conversational audits are implemented and tested locally; deploying this backend update and verifying a real ASI:One conversation are still required. No paid AI calls are made.
 
 **[Open the live demo](https://ship-pulse-test.vercel.app/)** · [Illustrative example](https://ship-pulse-test.vercel.app/sample/index.html) · [Original static Space](https://huggingface.co/spaces/YonaZakkart/ship-pulse)
 
@@ -85,11 +85,11 @@ After Vercel assigns the production URL, set **`WEB_ORIGINS` in Render**, using 
 ["https://YOUR-ACTUAL-PROJECT.vercel.app"]
 ```
 
-Then use **Manual Deploy → Deploy latest commit** for `ship-pulse-api`. Its `/health` must report `stage: audit-measurements`. Without a configured allowed origin, the API denies browser cross-origin access. CORS permits only GET/POST and Content-Type, exposes Location/Retry-After, and does not enable credentials. Preview domains require separate explicit allowlisting if needed; do not use a wildcard.
+Then use **Manual Deploy → Deploy latest commit** for `ship-pulse-api`. Its `/health` must report `stage: chat-audits`. Without a configured allowed origin, the API denies browser cross-origin access. CORS permits only GET/POST and Content-Type, exposes Location/Retry-After, and does not enable credentials. Preview domains require separate explicit allowlisting if needed; do not use a wildcard.
 
 The production domain under Vercel's Domains section is the public demo URL. Verify it in a private browser window without a Vercel login, then submit one owned public HTTPS URL. A successful build alone does not verify the deployed API connection. The free Render service may sleep, and in-memory jobs disappear on restart.
 
-## Run the backend connection spike
+## Run the backend
 
 Python 3.13 and [uv](https://docs.astral.sh/uv/getting-started/installation/) are required:
 
@@ -108,18 +108,22 @@ uv run --project backend mypy --config-file backend/pyproject.toml backend/src
 uv run --project backend pytest backend/tests -q
 ```
 
-The agent accepts signed ACP envelopes, verifies signatures and destination, then returns an acknowledgement and fixed English/Spanish reply through the sender's callback registered in Almanac. Prefix a message with `es:` or `en:` to select a language explicitly. The fixed reply is intentional during the integration stage. The ASI:One round trip is verified; the agent will call the shared inspection service in a later block.
+The agent accepts signed ACP envelopes, verifies signatures and destination, and acknowledges messages through the sender's callback registered in Almanac. Send one public HTTPS URL per message, for example `es: Audita https://YOUR-PUBLIC-APP.example/`. Prefix with `es:` or `en:` to select the language explicitly; a short-lived language preference is kept per verified sender/session. Missing, multiple, or invalid URLs receive an actionable prompt.
 
-Registered callbacks may use other public domains. Each must use HTTPS on port 443 without URL credentials, an IP literal, or a fragment. DNS resolution is bounded to two seconds and every returned address must be public. The connection uses a validated IP with the original Host and TLS server name; certificate verification stays enabled. A separate connection pool per delivery prevents TLS connections from being reused across different callback domains. Redirects and environment proxies are disabled. The existing 15-second delivery deadline covers registry lookup, DNS, ACK, and reply. An unsafe or missing callback fails closed and produces a diagnostic reason; the URL is never logged. This callback protection does not implement or enable the planned URL auditor.
+A valid URL receives a nonterminal progress message followed by a terminal report in the same signed ACP session. The webhook returns after the initial delivery; the audit continues in a bounded, supervised task. It submits to the **same in-process service as the web**, sharing DNS/IP validation, request budgets, queue capacity, domain cooldowns, and global limits. Sender limits use the verified ACP identity across sessions. The report includes its audit ID (also readable through `GET /audits/{id}`), score/grade, sample count, p50/p95/max, errors/statuses, TLS evidence, and exactly three scoped snippets. Unknown measurements remain explicit and partial scores are provisional. Remote response bodies and arbitrary headers never become chat instructions or snippets.
 
-Messages are capped at 64 KiB, text at 4,000 characters, delivery at 15 seconds, and in-flight work at four requests. Per-sender and global limits allow 10 and 60 new messages per minute. Duplicate tracking lasts five minutes; all admission state is temporary and resets with the process. ACK messages do not trigger reply loops.
+Duplicate envelopes do not enqueue more work, including when the final callback fails. Final delivery failures produce metadata-only `agent_audit` logs without conversation contents, identities, target URLs, or upstream error text. Reports have one final delivery attempt; a failed callback is not automatically retried. Restarting the free instance loses pending conversations and in-memory reports.
+
+Registered callbacks may use other public domains. Each must use HTTPS on port 443 without URL credentials, an IP literal, or a fragment. DNS resolution is bounded to two seconds and every returned address must be public. The connection uses a validated IP with the original Host and TLS server name; certificate verification stays enabled. A separate connection pool per delivery prevents TLS connections from being reused across different callback domains. Redirects and environment proxies are disabled. Each delivery has a 15-second deadline covering registry lookup, DNS and callback requests. An unsafe or missing initial callback fails closed before any audit is submitted.
+
+Messages are capped at 64 KiB, text at 4,000 characters, and in-flight conversations at four, including their audit continuations. Each audit has a 25-second budget including queue time; callback delivery and free-host wake-up time are separate. Per-sender and global chat limits allow 10 and 60 new messages per minute in addition to the shared audit limits. Duplicate tracking lasts five minutes; all admission state is temporary and resets with the process. ACK messages do not trigger reply loops. Language preferences last 15 minutes with at most 1,024 stored sender/session pairs.
 
 ## Deploy the backend on Render Free
 
 1. In Render, select **New → Blueprint** and connect this repository on `main`. The root `render.yaml` defines one Docker web service named `ship-pulse-api` with **plan: free**. Keep the repository root as the build context.
-2. Review the resource list: one Free web service, no database, disk, worker, or paid resources. Copy `AGENT_SEED_PHRASE` from your local `.env` to the requested secret field. Neither `AGENTVERSE_API_KEY` nor `ASI_ONE_API_KEY` is needed by this connection spike.
+2. Review the resource list: one Free web service, no database, disk, worker, or paid resources. Copy `AGENT_SEED_PHRASE` from your local `.env` to the requested secret field. Neither `AGENTVERSE_API_KEY` nor `ASI_ONE_API_KEY` is needed by the running service.
 3. Deploy the Blueprint. Automatic deployments are disabled to preserve shared build minutes; later code changes require **Manual Deploy → Deploy latest commit**.
-4. Open `https://YOUR-SERVICE.onrender.com/health`. Expect `status: ok`, your public `agent_address`, `stage: audit-measurements`, `audits_enabled: true`, and `ai_enabled: false`. Here, `audits_enabled` means the inspection worker is running; it does not mean the chat can produce audit reports yet.
+4. Open `https://YOUR-SERVICE.onrender.com/health`. Expect `status: ok`, your public `agent_address`, `stage: chat-audits`, `audits_enabled: true`, and `ai_enabled: false`. The stage identifies this backend update; verify an actual ASI:One conversation separately.
 5. Use `https://YOUR-SERVICE.onrender.com/chat` for the subsequent Agentverse FastAPI registration step. Complete external verification before claiming ASI:One support is live.
 
 Render's free instance hours, bandwidth, and build minutes are shared across a workspace, including existing projects. Free compute alone does not prevent bandwidth/build overages when a payment method is attached. Verify Billing and available quotas before deployment; if the workspace can incur charges, use a separate free workspace without a payment method instead. Do not modify or pause existing projects for this service. See [Render's free service limits](https://render.com/docs/free).
@@ -132,7 +136,7 @@ Free services sleep when idle and lose in-memory state on restart. Wake-up time 
 - Agent webhook: `https://ship-pulse-api.onrender.com/chat`
 - Public agent address: `agent1qf0uyp2jv9m9hgnn3wndep7xzvj4j5j2ztkehtpn7hpg5385jcnps74hqxw`
 
-Registration, active status, and a real fixed-reply conversation were verified on Agentverse/ASI:One. Health confirms process availability and identity. In Agentverse, open **ShipPulse → Chat with Agent** and send `en: Check the connection` or `es: Comprueba la conexión` to exercise the connection. Inspecting URLs through the chat is a later delivery block.
+Registration, active status, and a real fixed-reply conversation were verified on Agentverse/ASI:One before this update. Health confirms process availability and identity. After manually deploying this update, open **ShipPulse → Chat with Agent** and send `es: Audita https://ship-pulse-test.vercel.app/`. Expect an acknowledgement/progress message and then a measured report. Wait at least five minutes before testing the same domain in English (`en: Audit ...`), because web and chat share the domain cooldown. Real EN/ES report delivery remains a deployment acceptance check.
 
 To register or update the same identity explicitly from a local checkout:
 
@@ -140,7 +144,7 @@ To register or update the same identity explicitly from a local checkout:
 uv run --project backend python -m shippulse.register --endpoint https://ship-pulse-api.onrender.com/chat
 ```
 
-This CLI first checks that remote health and the local seed produce the same public address. It then uses the local `AGENTVERSE_API_KEY` for registration and activation. It does not run at server startup, consume LLM tokens, or register a new identity on each deployment.
+Run this after deployment to replace the old connection-preview listing and starter prompts. This CLI first checks that remote health and the local seed produce the same public address and that the conversational audit worker is deployed. It then uses the local `AGENTVERSE_API_KEY` for registration and activation. It does not run at server startup, consume LLM tokens, or register a new identity on each deployment.
 
 ## Optional Merry Shipmas user counting
 

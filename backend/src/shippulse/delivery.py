@@ -2,7 +2,9 @@
 
 import httpx
 from pydantic import BaseModel, Field
+from uagents_core.contrib.protocols.chat import ChatAcknowledgement
 from uagents_core.envelope import Envelope
+from uagents_core.models import Model
 
 from shippulse.callbacks import CallbackError, Resolver, pin_callback, resolve_addresses
 
@@ -72,8 +74,12 @@ class AgentverseDelivery:
                 transport=self.callback_transport,
                 limits=httpx.Limits(max_connections=1, max_keepalive_connections=1),
             ) as callback:
-                for index, envelope in enumerate(envelopes):
-                    phase = "ack" if index == 0 else "reply"
+                for envelope in envelopes:
+                    phase = (
+                        "ack"
+                        if envelope.schema_digest == Model.build_schema_digest(ChatAcknowledgement)
+                        else "reply"
+                    )
                     async with callback.stream(
                         "POST",
                         endpoint.url,

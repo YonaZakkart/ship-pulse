@@ -218,6 +218,7 @@ class AuditService:
         self._jobs: dict[UUID, AuditJob] = {}
         self._expires: dict[UUID, float] = {}
         self._created: dict[UUID, float] = {}
+        self._completed: dict[UUID, asyncio.Event] = {}
         self._domains: dict[str, tuple[float, UUID]] = {}
         self._clients: dict[str, tuple[float, int]] = {}
         self._global: tuple[float, int] = (0, 0)
@@ -247,6 +248,14 @@ class AuditService:
 
     async def wait_idle(self) -> None:
         await self._queue.join()
+
+    async def wait(self, job_id: UUID) -> AuditJob | None:
+        """Await this job only, without polling or blocking other callers."""
+        event = self._completed.get(job_id)
+        if event is None:
+            return None
+        await event.wait()
+        return self.get(job_id)
 
     async def _run(self, inspector: Inspector) -> None:
         while True:
@@ -314,6 +323,7 @@ class AuditService:
             if expiry <= now:
                 self._jobs.pop(job_id, None)
                 self._created.pop(job_id, None)
+                self._completed.pop(job_id, None)
                 self._expires.pop(job_id)
         self._domains = {k: v for k, v in self._domains.items() if v[0] > now}
         self._clients = {k: v for k, v in self._clients.items() if v[0] > now}
@@ -363,6 +373,7 @@ class AuditService:
         self._global = (global_expiry, global_count + 1)
         self._jobs[job.id] = job
         self._created[job.id] = now
+        self._completed[job.id] = asyncio.Event()
         self._pending += 1
         self._queue.put_nowait((job.id, str(parsed)))
         return job
@@ -392,3 +403,4 @@ class AuditService:
         )
         self._expires[job_id] = self.clock() + self.policy.ttl
         self._pending -= 1
+        self._completed[job_id].set()

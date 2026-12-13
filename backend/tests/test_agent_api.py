@@ -14,7 +14,7 @@ from uagents_core.envelope import Envelope
 from uagents_core.identity import Identity
 from uagents_core.models import Model
 
-from shippulse.agent import REPLIES, signed_envelope
+from shippulse.agent import URL_PROMPTS, signed_envelope
 from shippulse.api import MAX_BODY_BYTES, create_app
 from shippulse.delivery import REGISTRY
 from shippulse.settings import Settings
@@ -100,7 +100,7 @@ def test_signed_ack_and_localized_reply(text: str, locale: str, callback_host: s
                 assert reply.sender == TARGET.address
             assert delivered[0].schema_digest == Model.build_schema_digest(ChatAcknowledgement)
             reply = ChatMessage.model_validate_json(delivered[1].decode_payload())
-            assert reply.content[0].text == REPLIES[locale]
+            assert reply.content[0].text == URL_PROMPTS[locale]
             assert reply.content[-1].type == "end-session"
             # A retry must not deliver the pair twice.
             again = await client.post("/submit", content=envelope.model_dump_json())
